@@ -25,6 +25,7 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 - **Session stats:** greens used, greens still needed to reach 100, digs that found nothing, hit rate, finds per hour, time left to reach 100, the hit rate to expect at your rank, and digs wasted by digging too close to your last spot.
 - **Wing skill:** your level and rank, experience gained this session, a bar toward your next level, and roughly how many finds and digs it will take to get there.
 - **Possible finds:** everything that can be dug up where you are, with the odds and experience of each at your rank.
+- **Burrow and Bore:** tick the ones your chocobo knows, and Possible Finds adds what each one digs up in your zone and works out the odds with them.
 - **Today's dig:** everything you've dug up today and how many of each, plus anything thrown away because your bags were full.
 
 ### Harvesting, Logging, Mining and Excavation
@@ -74,6 +75,7 @@ If you used Phoenix Fish Track before, unload it with `/addon unload phoenixfish
 | `/pfish reset` / `/pdig reset` | Clear that tab's session stats |
 | `/pfish pool` | List what can bite where you are standing |
 | `/pdig pool` | List what can be dug up here |
+| `/pdig burrow` / `/pdig bore` | Say whether your chocobo knows Burrow or Bore, on or off. Same as the checkboxes |
 | `/pdig skill <level>` | Set your wing skill level |
 | `/pdig xp reset` | Forget the wing skill experience estimate |
 | `/pharvest pool` / `/plog pool` / `/pmine pool` / `/pexcavate pool` | List what can be found here and the odds |
@@ -188,6 +190,19 @@ When you do find something, the item is picked from your zone's table. Each item
 
 The odds follow your rank, not your exact level, so they only change every 10 levels. They are the odds of each item once a dig finds something, not per dig. For the chance per dig, multiply by the Expected rate.
 
+### Burrow and Bore
+
+A chocobo you raised can know Burrow, Bore or both. They don't change how often you find something. When a dig does find something, each one has a 30% chance to swap the zone's usual item for one from its own list for that zone:
+
+| Your chocobo knows | Zone's own table | Burrow | Bore |
+|---|---|---|---|
+| Neither | 100% | | |
+| Burrow | 70% | 30% | |
+| Bore | 70% | | 30% |
+| Both | 49% | 25.5% | 25.5% |
+
+The game doesn't tell the addon what your chocobo knows, so tick **Burrow** and **Bore** yourself at the top of the Digging tab. Untick them when you ride a rental, which never has either. Possible Finds then shows a group for each one. The odds are for all your finds together, so if an item is in two groups, add them up. These finds count toward the 100 a day and give experience like any other.
+
 You also have to wait before you can dig again. After zoning it's 60 seconds at Amateur, 5 seconds less for each rank down to 10. Between digs it's 15 seconds at Amateur, 10 at Recruit, 5 at Initiate and 3 from Novice up. The window counts this down next to your greens.
 
 The dig data comes from the [Phoenix server code](https://github.com/phoenixffxi/Phoenix), which replaces the standard digging rules with its own in `modules/phoenix/lua/globals/hobbies/chocobo_digging/`. When Phoenix changes its digging, the data is updated in a new release. `digdata.lua` holds:
@@ -201,6 +216,8 @@ The dig data comes from the [Phoenix server code](https://github.com/phoenixffxi
 | `crystal_by_weather`, `cluster_by_weather`, `ore_by_day` | Which crystal, cluster or ore each weather or day gives |
 | `ore_zones` | The zones where elemental ores can be dug up |
 | `night_only` | The seeds that only turn up at night |
+| `ability_chance` | The chance for Burrow or Bore to pick the item |
+| `abilities` | What Burrow and Bore dig up in each zone, with each item's rank and weight at each rank |
 | `zones` | Each zone's name, its dig message IDs, and its items with their rank and weight at each rank |
 
 ## Wing skill
@@ -213,12 +230,13 @@ Wing skill is hidden on Phoenix. The server blanks it in the skill list it sends
 
 The level is saved for each character, so you only need to do this once. Until it's known, the Wing Skill section says so in red and Possible Finds shows Amateur odds.
 
-Phoenix doesn't use tenths of a skill point for digging. Wing skill goes up one whole level at a time, from experience you can't see. Every find gives experience for that item's rank in the zone's table, from 30 for common items to 100 for the rarest, and each level needs a set amount, from 155 for level 1 up to 52,200 for level 100. Possible Finds shows the experience for each item.
+Phoenix doesn't use tenths of a skill point for digging. Wing skill goes up one whole level at a time, from experience you can't see. Every find gives experience for that item's rank in the table it came from, from 30 for common items to 100 for the rarest, and each level needs a set amount, from 155 for level 1 up to 52,200 for level 100. Possible Finds shows the experience for each item.
 
 The addon knows how much experience each find gives, but not how much you had when you set your skill. So the experience bar starts out as a rough range and gets more accurate the more you dig:
 
 - When you first set your skill, the bar could be anywhere in the level. The solid part is the least you could have and the faint part is how much more you might have. Each find moves the solid part up, so the range narrows as you dig.
 - When you level up, the addon learns where you are. The range shrinks to less than the find that levelled you, so from then on the bar is right to within a single find.
+- A few items give different experience from Burrow or Bore than from the zone's own table. The addon can't tell which one a find came from, so with that ability ticked those finds widen the range a little until your next level-up.
 
 So don't worry if the bar looks vague at first. Keep digging and it sharpens up on its own, and after your first level-up it stays accurate.
 
