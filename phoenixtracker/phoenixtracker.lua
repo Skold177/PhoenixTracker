@@ -1,6 +1,6 @@
 addon.name    = 'phoenixtracker';
 addon.author  = 'Skold, Grimwald, Slowed';
-addon.version = '2.0.2';
+addon.version = '2.1.0';
 addon.desc    = 'Tracks Phoenix fishing, chocobo digging, harvesting, logging, mining, and excavation.';
 addon.link    = 'https://phoenix-xi.com/';
 
@@ -45,6 +45,8 @@ local default_settings = T{
     y           = 300,
     tab         = 'fish',
     auto_switch = true,
+    compact     = false,
+    theme       = 'phoenix',
 };
 for _, tab in ipairs(TABS) do
     for key, value in pairs(tab.defaults) do
@@ -62,6 +64,7 @@ local pt = T{
 
 -- Shared with every tab.
 local ctx = T{ settings = settings.load(default_settings) };
+ctx.settings.theme = ui.use(ctx.settings.theme);
 
 local function migrate_settings()
     if (ui.migrate_fishing_account(ctx.settings, settings.name, settings.server_id)) then
@@ -90,6 +93,16 @@ local function select_tab(tab)
     end
 end
 
+local function set_theme(name)
+    ctx.settings.theme = ui.use(name);
+    settings.save();
+end
+
+local function toggle_compact()
+    ctx.settings.compact = not ctx.settings.compact;
+    settings.save();
+end
+
 -- A tab calls this when you fish, dig or gather, so the window follows what you're doing.
 function ctx.activity(tab)
     if (ctx.settings.auto_switch) then
@@ -112,22 +125,14 @@ end
 -----------------------------------
 -- Window
 -----------------------------------
+local function cog_width(scale)
+    return text_width(COG) + 12 * scale;
+end
+
 -- The cog opens the settings panel with a left click, for controllers and touch screens that
 -- can't right-click.
-local function draw_header(width, scale, tab)
-    local who = player_name() or '';
-    if (tab.account() ~= '') then
-        who = ('%s  |  %s'):fmt(who, tab.account());
-    end
-    local day       = ('%s JST'):fmt(tab.day());
-    local cog_width = text_width(COG) + 12 * scale;
-
-    imgui.AlignTextToFramePadding();
-    imgui.TextColored(COLOR.peach, who);
-    imgui.SameLine(PADDING + width - cog_width - 8 - text_width(day));
-    imgui.TextColored(COLOR.muted, day);
-    imgui.SameLine(PADDING + width - cog_width);
-    if (toggle_button('##pt_settings', pt.show_settings, cog_width)) then
+local function draw_cog(scale)
+    if (toggle_button('##pt_settings', pt.show_settings, cog_width(scale))) then
         pt.show_settings = not pt.show_settings;
     end
 
@@ -138,6 +143,22 @@ local function draw_header(width, scale, tab)
     local pos    = { (x0 + x1 - glyph.X0 - glyph.X1) / 2, (y0 + y1 - glyph.Y0 - glyph.Y1) / 2 };
     local color  = pt.show_settings and COLOR.text or COLOR.muted;
     imgui.GetWindowDrawList():AddText(pos, imgui.GetColorU32(color), COG);
+end
+
+local function draw_header(width, scale, tab)
+    local who = player_name() or '';
+    if (tab.account() ~= '') then
+        who = ('%s  |  %s'):fmt(who, tab.account());
+    end
+    local day = ('%s JST'):fmt(tab.day());
+    local cog = cog_width(scale);
+
+    imgui.AlignTextToFramePadding();
+    imgui.TextColored(COLOR.peach, who);
+    imgui.SameLine(PADDING + width - cog - 8 - text_width(day));
+    imgui.TextColored(COLOR.muted, day);
+    imgui.SameLine(PADDING + width - cog);
+    draw_cog(scale);
 end
 
 -- Uses the same toggle buttons as the rest of the window rather than an ImGui tab bar, so it matches
@@ -194,12 +215,30 @@ local function menu_slider(label, key, low, high, format, step, live)
 end
 
 -- The label column fits the longest label at the current font, so no label is clipped at small scales.
-local function settings_row(label, key, low, high, format, step, width, live)
-    local indent = math.max(text_width('Scale'), text_width('Opacity')) + 8;
+local function settings_label(label)
+    local indent = math.max(text_width('Scale'), text_width('Opacity'), text_width('Theme')) + 8;
     imgui.AlignTextToFramePadding();
     imgui.TextColored(COLOR.muted, label);
     imgui.SameLine(PADDING + indent);
+    return indent;
+end
+
+local function settings_row(label, key, low, high, format, step, width, live)
+    local indent = settings_label(label);
     setting_slider('panel', key, low, high, format, step, width - indent, live);
+end
+
+local function theme_row(width)
+    local indent = settings_label('Theme');
+    imgui.SetNextItemWidth(width - indent);
+    if (imgui.BeginCombo('##pt_panel_theme', ui.THEMES[ui.theme_name].label)) then
+        for _, name in ipairs(ui.THEME_ORDER) do
+            if (imgui.Selectable(('%s##pt_panel_theme_%s'):fmt(ui.THEMES[name].label, name), ui.theme_name == name)) then
+                set_theme(name);
+            end
+        end
+        imgui.EndCombo();
+    end
 end
 
 local function draw_settings(width, tab)
@@ -211,6 +250,7 @@ local function draw_settings(width, tab)
     imgui.TextColored(COLOR.muted, 'SETTINGS');
     settings_row('Scale', 'scale', 0.5, 3.0, '%.2f', 0.05, width, false);
     settings_row('Opacity', 'alpha', 0.3, 1.0, '%.2f', 0.01, width, true);
+    theme_row(width);
 
     local button_width = (width - 16) / 3;
     if (toggle_button('Lock##pt_panel_lock', ctx.settings.locked, button_width)) then
@@ -229,6 +269,9 @@ local function draw_settings(width, tab)
         ctx.settings.auto_switch = not ctx.settings.auto_switch;
         settings.save();
     end
+    if (toggle_button('Compact Mode##pt_panel_compact', ctx.settings.compact, width)) then
+        toggle_compact();
+    end
     imgui.Separator();
 end
 
@@ -243,6 +286,17 @@ local function draw_context_menu(tab)
     if (imgui.MenuItem('Switch Tab Automatically', nil, ctx.settings.auto_switch)) then
         ctx.settings.auto_switch = not ctx.settings.auto_switch;
         settings.save();
+    end
+    if (imgui.MenuItem('Compact Mode', nil, ctx.settings.compact)) then
+        toggle_compact();
+    end
+    if (imgui.BeginMenu('Theme')) then
+        for _, name in ipairs(ui.THEME_ORDER) do
+            if (imgui.MenuItem(ui.THEMES[name].label, nil, ctx.settings.theme == name)) then
+                set_theme(name);
+            end
+        end
+        imgui.EndMenu();
     end
     if (imgui.MenuItem(('Reset %s Session'):fmt(tab.label))) then
         tab.reset_session();
@@ -296,6 +350,24 @@ local function window_width(scale)
     return width;
 end
 
+local function draw_compact(width, scale, tab, font, font_size)
+    local count, limit = tab.progress();
+    imgui.TextColored(COLOR.muted, tab.label);
+    local top = imgui.GetCursorPosY();
+    imgui.PushFont(font, font_size * 2.0);
+    local big = imgui.GetFontSize();
+    imgui.TextColored((limit and count >= limit) and COLOR.success or COLOR.text, tostring(count));
+    imgui.PopFont();
+    local small = imgui.GetFontSize();
+    imgui.SameLine();
+    imgui.SetCursorPosY(top + (big - small) * 0.8);
+    imgui.TextColored(COLOR.muted, limit and ('/ %d'):fmt(limit) or 'finds');
+    imgui.SameLine(0, 12 * scale);
+    imgui.SetCursorPosY(top + (big - imgui.GetFrameHeight()) / 2);
+    draw_cog(scale);
+    draw_settings(width, tab);
+end
+
 local function render_main(scale, width)
     local tab = active_tab();
     if (not ctx.settings.visible or not tab.ready()) then
@@ -307,15 +379,26 @@ local function render_main(scale, width)
         pt.place_window = false;
     end
 
+    local flags = ui.window_flags(ctx.settings.locked);
+    if (ctx.settings.compact or ui.framed) then
+        flags = bit.bor(flags, ImGuiWindowFlags_NoTitleBar);
+    end
+
     local is_open = T{ true };
-    if (imgui.Begin('PhoenixTracker##phoenixtracker', is_open, ui.window_flags(ctx.settings.locked))) then
+    if (imgui.Begin('PhoenixTracker##phoenixtracker', is_open, flags)) then
         local font      = imgui.GetFont();
         local font_size = imgui.GetFontSize() * scale;
         imgui.PushFont(font, font_size);
-        draw_header(width, scale, tab);
-        draw_settings(width, tab);
-        draw_tabs(width, scale);
-        tab.draw(width, scale, font, font_size);
+        if (ctx.settings.compact) then
+            ui.decorate(scale);
+            draw_compact(width, scale, tab, font, font_size);
+        else
+            ui.decorate(scale, 'PhoenixTracker');
+            draw_header(width, scale, tab);
+            draw_settings(width, tab);
+            draw_tabs(width, scale);
+            tab.draw(width, scale, font, font_size);
+        end
         draw_context_menu(tab);
         remember_position();
         imgui.PopFont();
@@ -380,6 +463,8 @@ local TAB_WORDS = {
     excavate = excavation, excavation = excavation,
 };
 
+local THEME_LIST = table.concat(ui.THEME_ORDER, ' | ');
+
 local function print_help(prefix, tab)
     ui.say(('%s - show or hide the window'):fmt(prefix));
     if (prefix == '/ptrack') then
@@ -387,6 +472,8 @@ local function print_help(prefix, tab)
     end
     ui.say(('%s scale <0.5-3> - window size'):fmt(prefix));
     ui.say(('%s auto - switch tabs automatically when you fish, dig or gather, on or off'):fmt(prefix));
+    ui.say(('%s compact - show only today\'s count, on or off'):fmt(prefix));
+    ui.say(('%s theme <%s> - change the window\'s look'):fmt(prefix, THEME_LIST));
     tab.help(prefix);
 end
 
@@ -437,6 +524,17 @@ ashita.events.register('command', 'phoenixtracker_command', function (e)
         ctx.settings.auto_switch = not ctx.settings.auto_switch;
         settings.save();
         ui.say(ctx.settings.auto_switch and 'Tabs switch when you fish, dig or gather.' or 'Tabs only switch when you pick one.');
+    elseif (sub == 'compact') then
+        toggle_compact();
+        ui.say(ctx.settings.compact and 'Compact Mode on: only today\'s count is shown.' or 'Compact Mode off.');
+    elseif (sub == 'theme') then
+        local name = (args[3] or ''):lower();
+        if (not ui.THEMES[name]) then
+            ui.say(('Usage: %s theme <%s>'):fmt(prefix, THEME_LIST));
+            return;
+        end
+        set_theme(name);
+        ui.say(('%s theme.'):fmt(ui.THEMES[name].label));
     elseif (not tab.command(sub, args, prefix)) then
         print_help(prefix, tab);
     end
@@ -468,6 +566,7 @@ settings.register('settings', 'phoenixtracker_settings_update', function (s)
     if (s) then
         ctx.settings = s;
     end
+    ctx.settings.theme = ui.use(ctx.settings.theme);
     migrate_settings();
     settings.save();
     pt.place_window = true;

@@ -18,10 +18,11 @@ FORBIDDEN = {
 }
 
 # The incoming packets each tab reads. A new one should be added here on purpose.
-# Fishing reads the on-screen messages (0x027, 0x036, 0x043), the skill-up message (0x029), your own
-# animation (0x037) and the end of a cast (0x052). It never reads the hidden fishing packet (0x115).
+# Fishing reads the on-screen messages (0x027, 0x036, 0x043), Keen Angler's Sense (0x02A), the skill-up
+# message (0x029), your own animation (0x037) and the end of a cast (0x052). It never reads the hidden
+# fishing packet (0x115).
 ALLOWED_PACKETS = {
-    'fishing.lua': {0x027, 0x029, 0x036, 0x037, 0x043, 0x052},
+    'fishing.lua': {0x027, 0x029, 0x02A, 0x036, 0x037, 0x043, 0x052},
     'digging.lua': {0x00A, 0x02A, 0x02F, 0x032, 0x034, 0x036, 0x057},
     'helm_model.lua': {0x00A, 0x00B, 0x01E, 0x01F, 0x020, 0x034, 0x057},
 }
