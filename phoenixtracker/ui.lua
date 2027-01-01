@@ -1,10 +1,12 @@
--- Shared look for every PhoenixTracker tab. The palette and style values are Skold's, from
--- PhoenixFishTrack, so every tab draws with exactly the same colours.
+-- Shared look for every PhoenixTracker tab: the themes, and the helpers every tab draws with.
+-- Tabs read colours from ui.COLOR by name. A theme refills that table in place, so a tab never
+-- needs to know which theme is showing.
 require('common');
 
-local art   = require('art');
-local chat  = require('chat');
-local imgui = require('imgui');
+local art      = require('art');
+local chat     = require('chat');
+local gamefont = require('gamefont');
+local imgui    = require('imgui');
 
 local ui = {};
 
@@ -47,6 +49,33 @@ ui.THEMES = {
             success   = rgb('63ba8a'),
             rule      = rgb('c55151'),
             outline   = rgb('0d0707', 0.85),
+            clear     = { 0, 0, 0, 0 },
+        },
+    },
+    -- Dark grey with a blue accent, for anyone who'd rather not have red on red.
+    neutral = {
+        label  = 'Neutral',
+        style  = { window = 8, frame = 4 },
+        colors = {
+            abyss     = rgb('16171b'),
+            surface1  = rgb('222329'),
+            surface2  = rgb('2c2e35'),
+            border    = rgb('c8ccd6', 0.18),
+            subtle    = rgb('c8ccd6', 0.10),
+            text      = rgb('f2f3f5'),
+            secondary = rgb('d9dbe0'),
+            peach     = rgb('a9c4f5'),
+            muted     = rgb('8b8f99'),
+            faint     = rgb('5b5e66'),
+            royal     = rgb('3f6fb8'),
+            tint      = rgb('3f6fb8', 0.30),
+            hover     = rgb('4c7ec9'),
+            ember     = rgb('f2b366'),
+            danger    = rgb('e05a5a'),
+            gold      = rgb('d4b44a'),
+            success   = rgb('63ba8a'),
+            rule      = rgb('3f6fb8'),
+            outline   = rgb('08090b', 0.85),
             clear     = { 0, 0, 0, 0 },
         },
     },
@@ -141,7 +170,7 @@ ui.THEMES.teal = game_theme('Teal', 21, {
     success = rgb('9be37a'),
 });
 
-ui.THEME_ORDER = T{ 'phoenix', 'classic', 'lines', 'silver', 'violet', 'stone', 'gray', 'parchment', 'teal' };
+ui.THEME_ORDER = T{ 'phoenix', 'neutral', 'classic', 'lines', 'silver', 'violet', 'stone', 'gray', 'parchment', 'teal' };
 
 local CLASSIC_TOP    = rgb('1d3a6e');
 local CLASSIC_BOTTOM = rgb('0a1530');
@@ -207,6 +236,98 @@ function ui.duration(seconds)
 end
 
 -----------------------------------
+-- Active time
+-----------------------------------
+-- A session clock that only runs while you're doing the activity. It starts with an action (a cast,
+-- a dig, a gather) and keeps running until ACTIVE_GRACE seconds after the last one ends, so walking
+-- off, a town trip or being away doesn't count. An action that never reports its end stops counting
+-- after ACTIVE_LONGEST seconds.
+ui.ACTIVE_GRACE   = 30;
+ui.ACTIVE_LONGEST = 180;
+
+function ui.new_clock()
+    return { banked = 0, from = nil, stop_at = nil };
+end
+
+-- An action began. now defaults to os.time().
+function ui.clock_start(clock, now)
+    if (clock.held) then
+        return;
+    end
+    now = now or os.time();
+    if (clock.from ~= nil and now >= clock.stop_at) then
+        clock.banked = clock.banked + (clock.stop_at - clock.from);
+        clock.from   = nil;
+    end
+    clock.from    = clock.from or now;
+    clock.stop_at = now + ui.ACTIVE_LONGEST;
+end
+
+-- An action ended. For one with no separate end (a dig, a gather), call it right after clock_start.
+function ui.clock_finish(clock, now)
+    if (clock.held) then
+        return;
+    end
+    now = now or os.time();
+    if (clock.from == nil or now >= clock.stop_at) then
+        ui.clock_start(clock, now);
+    end
+    clock.stop_at = now + ui.ACTIVE_GRACE;
+end
+
+-- Seconds of active time so far, and whether the clock is paused.
+function ui.clock_seconds(clock, now)
+    now = now or os.time();
+    if (clock == nil or clock.from == nil) then
+        return clock and clock.banked or 0, true;
+    end
+    return clock.banked + (math.min(now, clock.stop_at) - clock.from), now >= clock.stop_at;
+end
+
+-- The Session grid's Active cell: the label (Active, or Paused once you've stopped) and the time.
+-- Once the daily limit is reached it just shows the time it took.
+function ui.active_cell(clock)
+    local seconds, paused = ui.clock_seconds(clock);
+    if (seconds <= 0) then
+        return 'Active', '-', nil;
+    end
+    if (clock.held) then
+        return 'Active', ui.duration(seconds), nil;
+    end
+    return paused and 'Paused' or 'Active', ui.duration(seconds), paused and COLOR.gold or nil;
+end
+
+-- Holds a session's clocks while held is true (the daily limit is reached, so there's nothing left
+-- to do until the reset), and lets them run again once it isn't. Total stops where Active does.
+-- The session keeps started (its first action), total (time banked) and clock.
+function ui.session_hold(session, held, now)
+    now = now or os.time();
+    local clock = session.clock;
+    if (held and not clock.held) then
+        local seconds = ui.clock_seconds(clock, now);
+        clock.banked, clock.from, clock.stop_at = seconds, nil, nil;
+        clock.held = true;
+        if (session.started) then
+            session.total   = (session.total or 0) + (now - session.started);
+            session.started = nil;
+        end
+    elseif (not held and clock.held) then
+        clock.held      = nil;
+        session.started = nil;
+    end
+end
+
+-- Seconds from the session's first action, stopping at the daily limit.
+function ui.session_total(session, now)
+    now = now or os.time();
+    local total = session.total or 0;
+    if (session.started and not session.clock.held) then
+        total = total + (now - session.started);
+    end
+    return total;
+end
+
+-----------------------------------
 -- Drawing helpers
 -----------------------------------
 -- Ashita returns an ImVec2 either as a table or as two numbers, depending on the call.
@@ -214,10 +335,174 @@ function ui.vec2(a, b)
     if (type(a) == 'table') then
         return a.x or a[1], a.y or a[2];
     end
+    -- Style values such as FramePadding arrive as ImGui vector objects with x and y fields.
+    if (a ~= nil and type(a) ~= 'number') then
+        return a.x, a.y;
+    end
     return a, b;
 end
 
+-----------------------------------
+-- The game's own font
+-----------------------------------
+-- The game window themes can draw text in the game's own font, which gamefont.lua reads from the
+-- player's install: each letter is cut from the font sheet (16 x 16 cells, the outline already drawn in)
+-- and drawn at its own width, tinted with the text colour. It's a bitmap that only looks right at its own
+-- size, so it's used when the window is at scale 1 and the text is the normal size; anything else uses
+-- the normal font with an outline.
+ui.FONTS = { 'normal', 'outline', 'game' };
+
+local CELL  = 16;
+local GAP   = 1;    -- pixels between letters, as the game spaces its chat
+local SPACE = 4;    -- the width of a space
+
+local frame = { scale = 1, base = nil, font = 'normal' };
+
+local function plain(text)
+    return type(text) == 'string' and not text:find('[^\32-\126]');
+end
+
+-- Call once a frame, before any window is drawn: the window's scale, and one of ui.FONTS.
+function ui.begin_frame(scale, font)
+    frame.scale = scale;
+    frame.font  = font;
+    frame.base  = nil;
+end
+
+-- Call right after imgui.Begin for each of the addon's windows, before pushing any font, and
+-- ui.window_ended before imgui.End. The font size there is the window's own, which is what the game
+-- font stands in for. It used to be read before any window began, but other addons can leave ImGui
+-- at another size between windows (one did when targeting), and the font flickered between the two.
+function ui.window_begun()
+    frame.base = imgui.GetFontSize();
+end
+
+function ui.window_ended()
+    frame.base = nil;
+end
+
+-- Only the game window themes draw text in the game's style.
+local function outlined()
+    return ui.framed and frame.font ~= 'normal';
+end
+
+-- The game font, when it should draw text at the current size; otherwise nil.
+local function game_font()
+    if (not ui.framed or frame.font ~= 'game' or frame.scale ~= 1) then
+        return nil;
+    end
+    -- Inside a window, only at the window's own size: not in text pushed larger, like the daily count.
+    -- Outside one (measuring a window before it begins) nothing of ours has been pushed.
+    if (frame.base ~= nil and math.abs(imgui.GetFontSize() - frame.base) > 0.01) then
+        return nil;
+    end
+    return gamefont.get();
+end
+
+-- The gap only goes between letters, so centred and right-aligned text lands on the exact middle or
+-- edge rather than a pixel short of it.
+local function game_width(font, text)
+    local width = 0;
+    local glyph = nil;
+    for index = 1, #text do
+        glyph = font.glyphs[text:byte(index)];
+        width = width + (glyph and (glyph.width + GAP) or SPACE);
+    end
+    if (glyph) then
+        width = width - GAP;
+    end
+    return width;
+end
+
+-- The game font's own dark edge is only a shadow on the right and bottom, so over the lighter art
+-- the top and left of each letter faded out. A dark copy one pixel out each way rings every letter.
+local RING       = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
+local RING_ALPHA = 0.9;
+
+-- A dark edge only helps light text. Dark text (a label on a bright banner) is drawn without one,
+-- or the letters and their edge run together.
+local function wants_edge(color)
+    return 0.299 * color[1] + 0.587 * color[2] + 0.114 * color[3] >= 0.45;
+end
+
+-- Draws the letters on whole pixels, centred in the line, as the game draws its own.
+local function draw_game_text(list, font, x, y, color, text)
+    local x0   = math.floor(x + 0.5);
+    local y0   = math.floor(y + (imgui.GetTextLineHeight() - CELL) / 2 + 0.5);
+    local fill = imgui.GetColorU32(color);
+    local dark = imgui.GetColorU32({ 0, 0, 0, RING_ALPHA * (color[4] or 1) });
+    -- Every ring first, so one letter's ring never covers the letter before it.
+    for pass = wants_edge(color) and 1 or 2, 2 do
+        local left = x0;
+        for index = 1, #text do
+            local code  = text:byte(index);
+            local glyph = font.glyphs[code];
+            if (glyph) then
+                local cell = code - 0x20;
+                local u    = (cell % 64) * CELL + glyph.left;
+                local v    = math.floor(cell / 64) * CELL;
+                local uv0  = { u / font.width, v / font.height };
+                local uv1  = { (u + glyph.width) / font.width, (v + CELL) / font.height };
+                if (pass == 1) then
+                    for _, offset in ipairs(RING) do
+                        local ox, oy = left + offset[1], y0 + offset[2];
+                        list:AddImage(font.id, { ox, oy }, { ox + glyph.width, oy + CELL }, uv0, uv1, dark);
+                    end
+                else
+                    list:AddImage(font.id, { left, y0 }, { left + glyph.width, y0 + CELL }, uv0, uv1, fill);
+                end
+                left = left + glyph.width + GAP;
+            else
+                left = left + SPACE;
+            end
+        end
+    end
+end
+
+-- How far the game digits overlap (they lean, and their outlines touch), the room after them, and how
+-- far down the line beside them sits so its letters rest on the digits' baseline.
+local DIGIT_OVERLAP = 2;
+local DIGIT_AFTER   = 6;
+local DIGIT_DROP    = 9;
+
+-- Draws a large count: in the game's own italic digits with the game font, else in the given font at
+-- twice the size. Leaves the cursor on the same line for what follows it, and returns how far that should
+-- move down to sit on the count's baseline, and the count's height.
+function ui.big_number(color, text, font, font_size)
+    local game    = game_font();
+    local numbers = game and game.numbers;
+    if (numbers and text:match('^%d+$')) then
+        local list   = imgui.GetWindowDrawList();
+        local x, y   = ui.vec2(imgui.GetCursorScreenPos());
+        local height = numbers.bottom - numbers.top;
+        local left   = math.floor(x + 0.5);
+        local top    = math.floor(y + 0.5);
+        local tint   = imgui.GetColorU32(color);
+        for index = 1, #text do
+            local box = numbers.digits[text:sub(index, index)];
+            list:AddImage(numbers.id, { left, top }, { left + box[2] - box[1], top + height },
+                { box[1] / numbers.width, numbers.top / numbers.height }, { box[2] / numbers.width, numbers.bottom / numbers.height }, tint);
+            left = left + box[2] - box[1] - DIGIT_OVERLAP;
+        end
+        imgui.Dummy({ left + DIGIT_OVERLAP - x, height });
+        imgui.SameLine(0, DIGIT_AFTER);
+        return DIGIT_DROP - (imgui.GetTextLineHeight() - CELL) / 2, height;
+    end
+
+    local small = imgui.GetFontSize();
+    imgui.PushFont(font, font_size * 2.0);
+    local big = imgui.GetFontSize();
+    ui.text(color, text);
+    imgui.PopFont();
+    imgui.SameLine();
+    return (big - small) * 0.8, big;
+end
+
 function ui.text_width(text)
+    local font = plain(text) and game_font();
+    if (font) then
+        return game_width(font, text);
+    end
     local width = imgui.CalcTextSize(text);
     if (type(width) == 'table') then
         return width.x or width[1] or 0;
@@ -225,15 +510,285 @@ function ui.text_width(text)
     return width or 0;
 end
 
+-----------------------------------
+-- Game-style text
+-----------------------------------
+-- With the outline or game font, text is drawn the way the game draws its own: eight dark copies
+-- one pixel out on every side for the outline, then the text twice, 0.6 pixels apart, for a slightly
+-- heavier stroke. It uses the font ImGui already has; nothing is loaded into ImGui's font atlas.
+-- The idea comes from Reverie's phoenixchat. Text with characters outside plain ASCII, such as
+-- Japanese names, is drawn the normal way.
+local OUTLINE = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
+local aligned_y = nil;
+
+-- Draws text at a screen position: in the game font when it applies, else outlined when the theme
+-- asks for it. color is an RGBA table.
+function ui.add_text(list, x, y, color, text)
+    local game = plain(text) and game_font();
+    if (game) then
+        draw_game_text(list, game, x, y, color, text);
+        return;
+    end
+    local font  = imgui.GetFont();
+    local size  = imgui.GetFontSize();
+    local fill  = imgui.GetColorU32(color);
+    if (outlined() and wants_edge(color)) then
+        local reach = math.max(1, math.floor(size / 24 + 0.5));
+        local dark  = imgui.GetColorU32({ 0, 0, 0, color[4] or 1 });
+        for _, offset in ipairs(OUTLINE) do
+            list:AddText(font, size, { x + offset[1] * reach, y + offset[2] * reach }, dark, text);
+        end
+        list:AddText(font, size, { x + 0.6, y }, fill, text);
+    end
+    list:AddText(font, size, { x, y }, fill, text);
+end
+
+-- Use in place of imgui.AlignTextToFramePadding, so text on this line lines up with the buttons
+-- beside it under every theme.
+function ui.align_to_frame()
+    imgui.AlignTextToFramePadding();
+    local _, y = ui.vec2(imgui.GetCursorScreenPos());
+    aligned_y = y;
+end
+
+-- Use in place of imgui.TextColored.
+function ui.text(color, text)
+    if (not outlined() or not plain(text)) then
+        imgui.TextColored(color, text);
+        return;
+    end
+
+    local x, y   = ui.vec2(imgui.GetCursorScreenPos());
+    local height = imgui.GetTextLineHeight();
+    -- On a line lined up with buttons, text sits down by the frame padding, as ImGui's own does.
+    if (aligned_y ~= nil and math.abs(y - aligned_y) < 0.5) then
+        local _, pad = ui.vec2(imgui.GetStyle().FramePadding);
+        y      = y + pad;
+        height = imgui.GetFrameHeight();
+    end
+    ui.add_text(imgui.GetWindowDrawList(), x, y, color, text);
+    imgui.Dummy({ math.max(ui.text_width(text), 1), height });
+end
+
+-- Splits text into the lines it takes up in `room` pixels, breaking between words as ImGui does.
+local function wrap_lines(text, room)
+    local lines = {};
+    local line  = '';
+    for word in text:gmatch('%S+') do
+        local longer = (line == '') and word or (line .. ' ' .. word);
+        if (line ~= '' and ui.text_width(longer) > room) then
+            lines[#lines + 1] = line;
+            line = word;
+        else
+            line = longer;
+        end
+    end
+    if (line ~= '') then
+        lines[#lines + 1] = line;
+    end
+    return lines;
+end
+
+-- Draws lines of text at the cursor and takes up `keep` lines of room (at least as many as drawn).
+local function draw_lines(color, lines, keep)
+    local x, y   = ui.vec2(imgui.GetCursorScreenPos());
+    local height = imgui.GetTextLineHeight();
+    local list   = imgui.GetWindowDrawList();
+    local widest = 1;
+    for index, piece in ipairs(lines) do
+        ui.add_text(list, x, y + (index - 1) * height, color, piece);
+        widest = math.max(widest, ui.text_width(piece));
+    end
+    imgui.Dummy({ widest, math.max(1, #lines, keep or 0) * height });
+end
+
+-- Text that wraps before wrap_x (in window coordinates, as imgui.PushTextWrapPos takes).
+function ui.wrapped(color, text, wrap_x)
+    if (not outlined() or not plain(text)) then
+        imgui.PushTextWrapPos(wrap_x);
+        imgui.TextColored(color, text);
+        imgui.PopTextWrapPos();
+        return;
+    end
+
+    draw_lines(color, wrap_lines(text, wrap_x - imgui.GetCursorPosX()));
+end
+
+-- Like ui.wrapped, for a spot whose message changes as you play: it always takes up the room of the
+-- tallest message in `alike`, so the auto-sized window keeps its height when the message changes.
+function ui.wrapped_steady(color, text, wrap_x, alike)
+    local room = wrap_x - imgui.GetCursorPosX();
+    local keep = 1;
+    for _, other in ipairs(alike) do
+        keep = math.max(keep, #wrap_lines(other, room));
+    end
+    draw_lines(color, wrap_lines(text, room), keep);
+end
+
+-- Use in place of imgui.TableHeadersRow. With an outlined font each header keeps ImGui's look and
+-- behaviour but its name is drawn in the theme's text. Reads the names given to TableSetupColumn.
+function ui.table_headers()
+    local count = outlined() and imgui.TableGetColumnCount and imgui.TableGetColumnCount();
+    local names = {};
+    if (type(count) == 'number') then
+        for column = 0, count - 1 do
+            local name = imgui.TableGetColumnName(column);
+            if (type(name) ~= 'string') then
+                count = nil;
+                break;
+            end
+            names[column] = name;
+        end
+    end
+    if (type(count) ~= 'number') then
+        imgui.TableHeadersRow();
+        return;
+    end
+
+    imgui.TableNextRow(ImGuiTableRowFlags_Headers);
+    local list = imgui.GetWindowDrawList();
+    for column = 0, count - 1 do
+        if (imgui.TableSetColumnIndex(column) ~= false) then
+            local shown = names[column]:match('^(.-)##') or names[column];
+            local x, y  = ui.vec2(imgui.GetCursorScreenPos());
+            imgui.PushID(column);
+            imgui.TableHeader('##' .. names[column]);
+            imgui.PopID();
+            if (shown ~= '') then
+                ui.add_text(list, x, y, COLOR.text, shown);
+            end
+        end
+    end
+end
+
+-- Use in place of imgui.Button for a button whose label is only shown: with an outlined font the
+-- label is drawn in the theme's text, centred as ImGui centres it. color is the label's colour, and
+-- outlined_color its colour with an outlined font, if different.
+function ui.button(label, id, size, color, outlined_color)
+    if (outlined() and plain(label)) then
+        color = outlined_color or color;
+    end
+    if (not outlined() or not plain(label)) then
+        imgui.PushStyleColor(ImGuiCol_Text, color or COLOR.text);
+        local clicked = imgui.Button(label .. '##' .. id, size);
+        imgui.PopStyleColor(1);
+        return clicked;
+    end
+    local clicked = imgui.Button('##' .. id, size);
+    local x0, y0 = ui.vec2(imgui.GetItemRectMin());
+    local x1, y1 = ui.vec2(imgui.GetItemRectMax());
+    ui.add_text(imgui.GetWindowDrawList(), (x0 + x1 - ui.text_width(label)) / 2,
+        (y0 + y1 - imgui.GetTextLineHeight()) / 2, color or COLOR.text, label);
+    return clicked;
+end
+
+-- How wide a menu needs to be for these labels, with room for the tick a checked item shows.
+function ui.menu_width(labels)
+    local widest = 0;
+    for _, label in ipairs(labels) do
+        widest = math.max(widest, ui.text_width(label));
+    end
+    return widest + imgui.GetFontSize() + 12;
+end
+
+-- Use in place of imgui.MenuItem(label, nil, selected). width is ui.menu_width of the menu's labels,
+-- so every item's highlight spans the menu. With an outlined font the label and the tick are drawn
+-- in the theme's style.
+function ui.menu_item(label, selected, width)
+    if (not outlined() or not plain(label)) then
+        return imgui.MenuItem(label, nil, selected);
+    end
+    local x, y    = ui.vec2(imgui.GetCursorScreenPos());
+    local clicked = imgui.Selectable('##menu_' .. label, false, 0, { width, 0 });
+    local list    = imgui.GetWindowDrawList();
+    ui.add_text(list, x, y, COLOR.text, label);
+    if (selected) then
+        -- A tick at the right of the item, as ImGui puts it, with a dark copy underneath like the text.
+        local size   = imgui.GetFontSize() * 0.75;
+        local left   = x + width - size - 2;
+        local top    = y + (imgui.GetTextLineHeight() - size) / 2;
+        local points = { { left + size * 0.15, top + size * 0.5 }, { left + size * 0.4, top + size * 0.78 }, { left + size * 0.88, top + size * 0.2 } };
+        for pass, colour in ipairs({ { 0, 0, 0, 0.9 }, COLOR.text }) do
+            local thickness = (pass == 1) and 4 or 2;
+            local packed    = imgui.GetColorU32(colour);
+            list:AddLine(points[1], points[2], packed, thickness);
+            list:AddLine(points[2], points[3], packed, thickness);
+        end
+    end
+    return clicked;
+end
+
+-- Use in place of imgui.SliderFloat: with an outlined font the value is drawn in the theme's text.
+function ui.slider(id, buffer, low, high, format, flags)
+    if (not outlined()) then
+        return imgui.SliderFloat(id, buffer, low, high, format, flags);
+    end
+    local changed = imgui.SliderFloat(id, buffer, low, high, '', flags);
+    local value   = format:format(buffer[1]);
+    local x0, y0  = ui.vec2(imgui.GetItemRectMin());
+    local x1, y1  = ui.vec2(imgui.GetItemRectMax());
+    ui.add_text(imgui.GetWindowDrawList(), (x0 + x1 - ui.text_width(value)) / 2,
+        (y0 + y1 - imgui.GetTextLineHeight()) / 2, COLOR.text, value);
+    return changed;
+end
+
+-- Use in place of imgui.CollapsingHeader. With an outlined font ImGui draws the header with its
+-- text see-through, so it keeps the same ID (and open or closed state) but shows no label or arrow
+-- of its own; the arrow is drawn here the way ImGui draws it, and the label in the theme's text.
+function ui.header(label, flags)
+    if (not outlined() or not plain(label)) then
+        return imgui.CollapsingHeader(label, flags);
+    end
+
+    -- Where ImGui puts a framed header's arrow and label: from the cursor (the frame itself reaches a
+    -- little further left), inside the frame padding, the label past the arrow.
+    local x, y         = ui.vec2(imgui.GetCursorScreenPos());
+    local pad_x, pad_y = ui.vec2(imgui.GetStyle().FramePadding);
+    local size         = imgui.GetFontSize();
+    imgui.PushStyleColor(ImGuiCol_Text, COLOR.clear);
+    local open = imgui.CollapsingHeader(label, flags);
+    imgui.PopStyleColor(1);
+
+    -- ImGui's arrow: a triangle 0.4 of the font size from the centre of a font-sized square.
+    local list   = imgui.GetWindowDrawList();
+    local cx, cy = x + pad_x + size * 0.5, y + pad_y + size * 0.5;
+    local r      = size * 0.40;
+    local fill   = imgui.GetColorU32(COLOR.text);
+    if (open) then
+        list:AddTriangleFilled({ cx, cy + 0.75 * r }, { cx + 0.866 * r, cy - 0.75 * r }, { cx - 0.866 * r, cy - 0.75 * r }, fill);
+    else
+        list:AddTriangleFilled({ cx + 0.75 * r, cy }, { cx - 0.75 * r, cy + 0.866 * r }, { cx - 0.75 * r, cy - 0.866 * r }, fill);
+    end
+    ui.add_text(list, x + size + pad_x * 3, y + pad_y, COLOR.text, label);
+    return open;
+end
+
+-- Use in place of imgui.Checkbox. tip shows while the mouse is over the box or its label.
+function ui.checkbox(label, id, value, tip)
+    local styled  = outlined() and plain(label);
+    local clicked = imgui.Checkbox(('%s##%s'):fmt(styled and '' or label, id), value);
+    local hovered = imgui.IsItemHovered();
+    if (styled) then
+        imgui.SameLine(0, 4);
+        ui.align_to_frame();
+        ui.text(COLOR.text, label);
+        hovered = hovered or imgui.IsItemHovered();
+    end
+    if (hovered) then
+        imgui.SetTooltip(tip);
+    end
+    return clicked;
+end
+
 function ui.right_text(width, color, text)
     imgui.SameLine(ui.PADDING + width - ui.text_width(text));
-    imgui.TextColored(color, text);
+    ui.text(color, text);
 end
 
 function ui.stat_cell(label, value, color)
     imgui.TableNextColumn();
-    imgui.TextColored(COLOR.muted, label);
-    imgui.TextColored(color or COLOR.text, value);
+    ui.text(COLOR.muted, label);
+    ui.text(color or COLOR.text, value);
 end
 
 function ui.toggle_button(label, on, width)
@@ -241,8 +796,21 @@ function ui.toggle_button(label, on, width)
     imgui.PushStyleColor(ImGuiCol_ButtonHovered, on and COLOR.hover or COLOR.tint);
     imgui.PushStyleColor(ImGuiCol_ButtonActive, COLOR.royal);
     imgui.PushStyleColor(ImGuiCol_Text, on and COLOR.text or COLOR.muted);
-    local clicked = imgui.Button(label, { width, 0 });
+    local shown = label:match('^(.-)##') or label;
+    if (not outlined() or shown == '' or not plain(shown)) then
+        local clicked = imgui.Button(label, { width, 0 });
+        imgui.PopStyleColor(4);
+        return clicked;
+    end
+
+    -- The button draws no label of its own; the outlined one goes in its centre.
+    local clicked = imgui.Button('##' .. label, { width, 0 });
     imgui.PopStyleColor(4);
+    local x0, y0 = ui.vec2(imgui.GetItemRectMin());
+    local x1, y1 = ui.vec2(imgui.GetItemRectMax());
+    local x = (x0 + x1 - ui.text_width(shown)) / 2;
+    local y = (y0 + y1 - imgui.GetTextLineHeight()) / 2;
+    ui.add_text(imgui.GetWindowDrawList(), x, y, on and COLOR.text or COLOR.muted, shown);
     return clicked;
 end
 
@@ -327,6 +895,10 @@ function ui.push_theme(alpha)
 end
 
 local function outlined_text(draw, x, y, text)
+    if (outlined()) then
+        ui.add_text(draw, x, y, COLOR.text, text);
+        return;
+    end
     local outline = imgui.GetColorU32(COLOR.outline);
     for _, offset in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }) do
         draw:AddText({ x + offset[1], y + offset[2] }, outline, text);

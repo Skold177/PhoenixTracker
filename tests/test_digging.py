@@ -124,6 +124,18 @@ class DiggingTests(unittest.TestCase):
         self.assertEqual(self.daily()['items'][17396], 1)
         self.assertEqual((self.state().session.found, self.state().session.xp), (2, 60))
 
+    def test_a_dig_waiting_over_midnight_moves_into_the_new_session(self):
+        # Otherwise its find would have no dig beside it and the hit rate could pass 100%.
+        self.dig()
+        self.found()
+        self.h.state.x += 5
+        self.dig()
+        self.advance_day()
+        self.h.present()
+        self.assertEqual((self.state().session.digs, self.state().session.found), (1, 0))
+        self.found()
+        self.assertEqual((self.state().session.digs, self.state().session.found), (1, 1))
+
     def test_today_still_announces_its_own_cap(self):
         self.set_count(99)
         self.dig()

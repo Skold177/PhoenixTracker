@@ -11,8 +11,9 @@ local art = T{
 local CLASSIC_FILE = 19;
 local IMAGE_CHUNK  = 0x20;
 local LAYOUT_CHUNK = 0x31;
-local DXT1_IMAGE   = 0xA1;
-local DXT1_DATA    = 69;
+local DXT_IMAGE    = 0xA1;
+local DXT_DATA     = 69;
+local MAX_SIZE     = 4096;
 local PART_COUNT   = 0x51;
 local PART_START   = 0x53;
 local PART_SIZE    = 62;
@@ -51,21 +52,26 @@ local function chunk(data, wanted, name)
     return nil;
 end
 
-function art.dds(data, name)
-    local body = chunk(data, IMAGE_CHUNK, name or 'newt');
-    if (not body) then
+-- One texture out of a DAT as { width, height, format, blocks }, or nil if it isn't DXT1 or DXT3.
+function art.image(data, name)
+    local body = chunk(data, IMAGE_CHUNK, name);
+    if (not body or data:byte(body + 1) ~= DXT_IMAGE) then
         return nil;
     end
     local width  = u32(data, body + 21);
     local height = u32(data, body + 25);
-    local bytes  = width * height / 2;
-    if (data:byte(body + 1) ~= DXT1_IMAGE or data:sub(body + 58, body + 61) ~= '1TXD' or width < 4 or width > 1024 or height < 4 or height > 1024 or body + DXT1_DATA + bytes > #data) then
+    local format = data:sub(body + 58, body + 61):reverse();
+    local bytes  = format == 'DXT1' and width * height / 2 or width * height;
+    if ((format ~= 'DXT1' and format ~= 'DXT3') or width < 4 or width > MAX_SIZE or height < 4 or height > MAX_SIZE or body + DXT_DATA + bytes > #data) then
         return nil;
     end
-    local header = 'DDS ' .. le(124) .. le(0x81007) .. le(height) .. le(width) .. le(bytes) .. le(0) .. le(1) .. string.rep(le(0), 11)
-        .. le(32) .. le(4) .. 'DXT1' .. string.rep(le(0), 5)
-        .. le(0x1000) .. string.rep(le(0), 4);
-    return header .. data:sub(body + DXT1_DATA + 1, body + DXT1_DATA + bytes);
+    return { width = width, height = height, format = format, blocks = data:sub(body + DXT_DATA + 1, body + DXT_DATA + bytes) };
+end
+
+local function dds(image)
+    return 'DDS ' .. le(124) .. le(0x81007) .. le(image.height) .. le(image.width) .. le(#image.blocks) .. le(0) .. le(1) .. string.rep(le(0), 11)
+        .. le(32) .. le(4) .. image.format .. string.rep(le(0), 5)
+        .. le(0x1000) .. string.rep(le(0), 4) .. image.blocks;
 end
 
 function art.layout(data)
@@ -96,12 +102,14 @@ function art.layout(data)
     return parts;
 end
 
-local function texture(dds)
+-- The texture's ID for drawing it with ImGui, or nil if Direct3D can't load it.
+function art.texture(image)
+    local file = dds(image);
     local ffi = require('ffi');
     local d3d = require('d3d8');
     local C   = ffi.C;
     local out = ffi.new('IDirect3DTexture8*[1]');
-    if (C.D3DXCreateTextureFromFileInMemoryEx(d3d.get_device(), dds, #dds, 0xFFFFFFFF, 0xFFFFFFFF, 1, 0, C.D3DFMT_A8R8G8B8, C.D3DPOOL_MANAGED, C.D3DX_DEFAULT, C.D3DX_DEFAULT, 0, nil, nil, out) ~= C.S_OK) then
+    if (C.D3DXCreateTextureFromFileInMemoryEx(d3d.get_device(), file, #file, 0xFFFFFFFF, 0xFFFFFFFF, 1, 0, C.D3DFMT_A8R8G8B8, C.D3DPOOL_MANAGED, C.D3DX_DEFAULT, C.D3DX_DEFAULT, 0, nil, nil, out) ~= C.S_OK) then
         return nil;
     end
     local held = d3d.gc_safe_release(ffi.cast('IDirect3DTexture8*', out[0]));
@@ -121,11 +129,11 @@ local function load(file)
 
     local style = T{ parts = art.layout(data) };
     for _, piece in ipairs({ { 'background', 'newt' }, { 'corner', 'corn' }, { 'edge', 'hfr1' }, { 'side', 'vfr1' } }) do
-        local dds = art.dds(data, piece[2]);
-        if (not dds) then
+        local image = art.image(data, piece[2]);
+        if (not image) then
             return nil, ('%s has no %s texture'):fmt(name, piece[2]);
         end
-        style[piece[1]] = texture(dds);
+        style[piece[1]] = art.texture(image);
         if (not style[piece[1]]) then
             return nil, ('Direct3D could not load the textures in %s'):fmt(name);
         end

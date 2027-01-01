@@ -73,6 +73,7 @@ local function new_session()
         after_cap = 0,
         xp        = 0,
         levels    = 0,
+        clock     = ui.new_clock(),
     };
 end
 
@@ -364,6 +365,14 @@ local function rollover_day()
         pd.daily           = fresh_day();
         pd.limit_announced = false;
         save_daily();
+        -- A new day is a new session: the limit, the timers and the rates all start over together.
+        -- Digs still waiting for their result move into it with that result.
+        pd.session = new_session();
+        for _, dig in ipairs(pd.pending) do
+            if (os.clock() - dig.at <= OUTCOME_WAIT) then
+                pd.session.digs = pd.session.digs + 1;
+            end
+        end
     end
 end
 
@@ -488,6 +497,8 @@ local function on_dig()
     session.started = session.started or os.time();
     session.digs    = session.digs + 1;
     pd.last_dig     = os.clock();
+    ui.clock_start(session.clock);
+    ui.clock_finish(session.clock);
 
     local dig = T{ at = os.clock(), day = jst_day() };
     if (pd.daily and pd.daily.finds >= DAILY_LIMIT) then
@@ -578,16 +589,14 @@ end
 
 -- Wraps at the window edge, so a long note doesn't stretch the auto-sized window.
 local function note(width, color, text)
-    imgui.PushTextWrapPos(PADDING + width);
-    imgui.TextColored(color, text);
-    imgui.PopTextWrapPos();
+    ui.wrapped(color, text, PADDING + width);
 end
 
 local function info_line(label, value, color)
     local indent = text_width('Chocobo:') + 8;
-    imgui.TextColored(COLOR.muted, label);
+    ui.text(COLOR.muted, label);
     imgui.SameLine(PADDING + indent);
-    imgui.TextColored(color, value);
+    ui.text(color, value);
 end
 
 local function next_dig_in()
@@ -627,8 +636,8 @@ local function draw_status(width)
         end
     end
 
-    imgui.AlignTextToFramePadding();
-    imgui.TextColored(COLOR.muted, 'Chocobo:');
+    ui.align_to_frame();
+    ui.text(COLOR.muted, 'Chocobo:');
     for index, ability in ipairs(ABILITIES) do
         if (index == 1) then
             imgui.SameLine(PADDING + text_width('Chocobo:') + 8);
@@ -636,12 +645,10 @@ local function draw_status(width)
             imgui.SameLine(0, 16);
         end
         local ticked = { ctx.settings[ability.setting] == true };
-        if (imgui.Checkbox(('%s##pd_%s'):fmt(ability.label, ability.key), ticked)) then
+        local tip    = ('Tick this if your own chocobo knows %s. Rentals never do.'):fmt(ability.label);
+        if (ui.checkbox(ability.label, 'pd_' .. ability.key, ticked, tip)) then
             ctx.settings[ability.setting] = ticked[1];
             settings.save();
-        end
-        if (imgui.IsItemHovered()) then
-            imgui.SetTooltip(('Tick this if your own chocobo knows %s. Rentals never do.'):fmt(ability.label));
         end
     end
 end
@@ -651,16 +658,11 @@ local function draw_daily(width, scale, font, font_size)
     local done  = daily.finds >= DAILY_LIMIT;
 
     imgui.Spacing();
-    imgui.TextColored(COLOR.muted, 'DAILY FINDS');
+    ui.text(COLOR.muted, 'DAILY FINDS');
 
-    imgui.PushFont(font, font_size * 2.0);
-    local big = imgui.GetFontSize();
-    imgui.TextColored(done and COLOR.success or COLOR.text, tostring(daily.finds));
-    imgui.PopFont();
-    local small = imgui.GetFontSize();
-    imgui.SameLine();
-    imgui.SetCursorPosY(imgui.GetCursorPosY() + (big - small) * 0.8);
-    imgui.TextColored(COLOR.muted, ('/ %d'):fmt(DAILY_LIMIT));
+    local drop = ui.big_number(done and COLOR.success or COLOR.text, tostring(daily.finds), font, font_size);
+    imgui.SetCursorPosY(imgui.GetCursorPosY() + drop);
+    ui.text(COLOR.muted, ('/ %d'):fmt(DAILY_LIMIT));
     right_text(width, COLOR.ember, ('%d%%'):fmt(math.floor(math.min(daily.finds, DAILY_LIMIT) * 100 / DAILY_LIMIT)));
 
     imgui.PushStyleColor(ImGuiCol_PlotHistogram, done and COLOR.success or COLOR.royal);
@@ -668,7 +670,7 @@ local function draw_daily(width, scale, font, font_size)
     imgui.PopStyleColor(1);
 
     local reset_in = seconds_until_reset();
-    imgui.TextColored(COLOR.secondary, ('%d left'):fmt(math.max(0, DAILY_LIMIT - daily.finds)));
+    ui.text(COLOR.secondary, ('%d left'):fmt(math.max(0, DAILY_LIMIT - daily.finds)));
     right_text(width, COLOR.muted, ('resets %s (%s)'):fmt(os.date('%H:%M', os.time() + reset_in), duration(reset_in)));
 
     if (done) then
@@ -678,12 +680,14 @@ local function draw_daily(width, scale, font, font_size)
 end
 
 local function draw_session(width)
-    if (not imgui.CollapsingHeader('Session', ImGuiTreeNodeFlags_DefaultOpen)) then
+    if (not ui.header('Session', ImGuiTreeNodeFlags_DefaultOpen)) then
         return;
     end
 
     local session = pd.session;
-    local elapsed = session.started and (os.time() - session.started) or 0;
+    -- Rates use active time, so time spent away from digging doesn't drag them down.
+    local elapsed = ui.clock_seconds(session.clock);
+    local total   = ui.session_total(session);
 
     -- Digs after the daily limit can't find anything, so they're left out of the hit rate.
     local hit_rate = '-';
@@ -735,6 +739,8 @@ local function draw_session(width)
         -- Too close sits under Nothing (it's a kind of nothing) and Expected under Hit rate to compare.
         stat_cell(labels[3][2], tostring(session.too_close), session.too_close > 0 and COLOR.ember or nil);
         stat_cell(labels[4][2], wing_skill() and ('%d%%'):fmt(digdata.accuracy[dig_rank()]) or '-');
+        stat_cell(ui.active_cell(session.clock));
+        stat_cell('Total', total > 0 and duration(total) or '-', COLOR.muted);
         imgui.EndTable();
     end
     if (session.after_cap > 0) then
@@ -743,22 +749,22 @@ local function draw_session(width)
 end
 
 local function draw_wing(width, scale, pool)
-    if (not imgui.CollapsingHeader('Wing Skill', ImGuiTreeNodeFlags_DefaultOpen)) then
+    if (not ui.header('Wing Skill', ImGuiTreeNodeFlags_DefaultOpen)) then
         return;
     end
 
     local wing = pd.wing;
     if (not wing) then
-        imgui.TextColored(COLOR.danger, 'Wing skill unknown.');
+        ui.text(COLOR.danger, 'Wing skill unknown.');
         right_text(width, pd.session.xp > 0 and COLOR.success or COLOR.muted, ('+%d XP'):fmt(pd.session.xp));
         note(width, COLOR.faint, 'Talk to a chocobo stable clerk (South San d\'Oria, Bastok Mines or Windurst Woods), or use /pdig skill <level>. A wing skill level-up also sets it.');
         return;
     end
 
     local rank = math.min(10, math.floor(wing.level / 10));
-    imgui.TextColored(COLOR.text, ('Level %d'):fmt(wing.level));
+    ui.text(COLOR.text, ('Level %d'):fmt(wing.level));
     imgui.SameLine();
-    imgui.TextColored(COLOR.peach, RANK_NAMES[rank] or '');
+    ui.text(COLOR.peach, RANK_NAMES[rank] or '');
 
     local gained = ('+%d XP'):fmt(pd.session.xp);
     if (pd.session.levels > 0) then
@@ -767,7 +773,7 @@ local function draw_wing(width, scale, pool)
     right_text(width, pd.session.xp > 0 and COLOR.success or COLOR.muted, gained);
 
     if (wing.level >= MAX_LEVEL) then
-        imgui.TextColored(COLOR.gold, 'Wing skill capped.');
+        ui.text(COLOR.gold, 'Wing skill capped.');
         return;
     end
 
@@ -782,7 +788,7 @@ local function draw_wing(width, scale, pool)
     else
         xp_text = ('%d-%d / %d XP'):fmt(lo, hi, need);
     end
-    imgui.TextColored(COLOR.secondary, xp_text);
+    ui.text(COLOR.secondary, xp_text);
 
     if (pool and pool.avg_xp > 0) then
         local left   = need - (lo + hi) / 2;
@@ -797,11 +803,11 @@ local function draw_wing(width, scale, pool)
 end
 
 local function draw_pool(width, scale, pool)
-    if (not imgui.CollapsingHeader('Possible Finds')) then
+    if (not ui.header('Possible Finds')) then
         return;
     end
     if (not pool) then
-        imgui.TextColored(COLOR.faint, 'You can\'t dig in this zone.');
+        ui.text(COLOR.faint, 'You can\'t dig in this zone.');
         return;
     end
 
@@ -820,24 +826,24 @@ local function draw_pool(width, scale, pool)
         imgui.TableSetupColumn('Item', ImGuiTableColumnFlags_WidthStretch, 0, 0);
         imgui.TableSetupColumn('XP', ImGuiTableColumnFlags_WidthFixed, text_width('100') + 4 * scale, 0);
         imgui.TableSetupColumn('Odds', ImGuiTableColumnFlags_WidthFixed, math.max(text_width('Odds'), text_width('25.5%')) + 4 * scale, 0);
-        imgui.TableHeadersRow();
+        ui.table_headers();
         for _, group in ipairs(pool.groups) do
             if (#pool.groups > 1) then
                 imgui.TableNextRow();
                 imgui.TableNextColumn();
-                imgui.TextColored(COLOR.gold, group.label);
+                ui.text(COLOR.gold, group.label);
                 imgui.TableNextColumn();
                 imgui.TableNextColumn();
-                imgui.TextColored(COLOR.gold, ('%g%%'):fmt(group.share * 100));
+                ui.text(COLOR.gold, ('%g%%'):fmt(group.share * 100));
             end
             for _, row in ipairs(group.rows) do
                 imgui.TableNextRow();
                 imgui.TableNextColumn();
-                imgui.TextColored(row.night and COLOR.peach or COLOR.secondary, item_name(row.id));
+                ui.text(row.night and COLOR.peach or COLOR.secondary, item_name(row.id));
                 imgui.TableNextColumn();
-                imgui.TextColored(COLOR.muted, tostring(row.xp));
+                ui.text(COLOR.muted, tostring(row.xp));
                 imgui.TableNextColumn();
-                imgui.TextColored(COLOR.text, percent(row.odds));
+                ui.text(COLOR.text, percent(row.odds));
             end
         end
         imgui.EndTable();
@@ -862,7 +868,7 @@ local function draw_pool(width, scale, pool)
 end
 
 local function draw_finds(width, scale)
-    if (not imgui.CollapsingHeader('Today\'s Dig', ImGuiTreeNodeFlags_DefaultOpen)) then
+    if (not ui.header('Today\'s Dig', ImGuiTreeNodeFlags_DefaultOpen)) then
         return;
     end
 
@@ -872,7 +878,7 @@ local function draw_finds(width, scale)
     end
 
     if (#rows == 0 and pd.daily.thrown == 0) then
-        imgui.TextColored(COLOR.faint, 'Nothing dug up yet today.');
+        ui.text(COLOR.faint, 'Nothing dug up yet today.');
         return;
     end
 
@@ -893,20 +899,20 @@ local function draw_finds(width, scale)
     if (imgui.BeginTable('##pd_finds', 2, flags, size)) then
         imgui.TableSetupColumn('Item', ImGuiTableColumnFlags_WidthStretch, 0, 0);
         imgui.TableSetupColumn('Qty', ImGuiTableColumnFlags_WidthFixed, 44 * scale, 0);
-        imgui.TableHeadersRow();
+        ui.table_headers();
         for _, row in ipairs(rows) do
             imgui.TableNextRow();
             imgui.TableNextColumn();
-            imgui.TextColored(COLOR.secondary, row.name);
+            ui.text(COLOR.secondary, row.name);
             imgui.TableNextColumn();
-            imgui.TextColored(COLOR.text, tostring(row.quantity));
+            ui.text(COLOR.text, tostring(row.quantity));
         end
         if (pd.daily.thrown > 0) then
             imgui.TableNextRow();
             imgui.TableNextColumn();
-            imgui.TextColored(COLOR.danger, 'Thrown away (inventory full)');
+            ui.text(COLOR.danger, 'Thrown away (inventory full)');
             imgui.TableNextColumn();
-            imgui.TextColored(COLOR.text, tostring(pd.daily.thrown));
+            ui.text(COLOR.text, tostring(pd.daily.thrown));
         end
         imgui.EndTable();
     end
@@ -925,6 +931,10 @@ local function tick()
         return;
     end
     rollover_day();
+    -- Nothing can be found past the limit, so the session's time stops there until the reset.
+    if (pd.daily) then
+        ui.session_hold(pd.session, pd.daily.finds >= DAILY_LIMIT);
+    end
 end
 
 -----------------------------------

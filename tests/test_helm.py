@@ -171,7 +171,7 @@ class HelmModelTests(unittest.TestCase):
         self.model.present()
         snap = self.snap()
         self.assertEqual(snap.daily.attempts, 0)
-        self.assertEqual(snap.session.attempts, 1)
+        self.assertEqual(snap.session.attempts, 0)        # a new day starts a new session
         self.assertEqual(snap.fatigue.depletion.count, 3)
 
     def test_confirming_yesterdays_find_does_not_count_it_today(self):
@@ -180,6 +180,7 @@ class HelmModelTests(unittest.TestCase):
         self.award(739)
         self.assertEqual(self.snap().daily.finds, 0)
         self.assertEqual(self.snap().session.finds, 1)
+        self.assertEqual(self.snap().session.attempts, 1)
         self.assertEqual(self.snap().fatigue.depletion.count, 1)
 
     def test_mount_caps_reset_on_entry_after_deadline_only(self):

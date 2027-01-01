@@ -13,7 +13,7 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 - **Daily count:** catches out of 200 with a progress bar, how many you have left, and a countdown to the reset.
 - **Rod and bait:** what you have equipped, with the bait left in the stack and across your inventory and wardrobes.
 - **On the line:** when something bites, lists what it could be and the odds of each, based on where you are standing, your rod, your bait and your fishing skill. It never reads the server's hidden fishing packets, so it only knows what you can see yourself. When Keen Angler's Sense tells you which fish it is, the popup shows that fish.
-- **Session stats:** casts, bites, catches, empty casts, cancellations, hit rate, catches per hour, time left to reach 200, your fishing skill and how much you've gained this session.
+- **Session stats:** casts, bites, catches, empty casts, cancellations, hit rate, catches per hour, time left to reach 200, your fishing skill and how much you've gained this session, and how long you've been fishing (see Active time below).
 - **Today's catch:** everything you've landed today and how many of each.
 - **Vibrate on hook:** optional controller rumble when something bites, with separate toggles for small fish, big fish, items and monsters, plus an optional buzz when nothing is caught.
 - **Fish you want to catch:** choose which hook types (small fish, big fish, items, monsters) you want. Anything else shows as a red "Bad Catch - Not Wanted".
@@ -22,7 +22,7 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 
 - **Daily count:** finds out of 100 with a progress bar, how many you have left, and a countdown to the reset.
 - **Zone and greens:** whether you can dig where you are, the current weather, how many Gysahl Greens are in your inventory, and a countdown to your next dig.
-- **Session stats:** greens used, greens still needed to reach 100, digs that found nothing, hit rate, finds per hour, time left to reach 100, the hit rate to expect at your rank, and digs wasted by digging too close to your last spot.
+- **Session stats:** greens used, greens still needed to reach 100, digs that found nothing, hit rate, finds per hour, time left to reach 100, the hit rate to expect at your rank, digs wasted by digging too close to your last spot, and how long you've been digging.
 - **Wing skill:** your level and rank, experience gained this session, a bar toward your next level, and roughly how many finds and digs it will take to get there.
 - **Possible finds:** everything that can be dug up where you are, with the odds and experience of each at your rank.
 - **Burrow and Bore:** tick the ones your chocobo knows, and Possible Finds adds what each one digs up in your zone and works out the odds with them.
@@ -31,7 +31,7 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 ### Harvesting, Logging, Mining and Excavation
 
 - **Zone and tools:** the zone you're in, how many sickles, hatchets or pickaxes are in your inventory, a warning if your main job level is too low for the zone, and whether the weather is right for harvesting in Yuhtunga and Yhoator.
-- **Session stats:** attempts, finds, attempts that found nothing, broken tools, hit rate, finds per hour, and the hit rate to expect in that zone.
+- **Session stats:** attempts, finds, attempts that found nothing, broken tools, hit rate, finds per hour, the hit rate to expect in that zone, and how long you've been gathering.
 - **Possible finds:** everything you can find where you are, with the odds of each. Logging and Mining show the odds twice: **Fresh**, before any rare-item fatigue, and **Now**, with the fatigue the addon has counted.
 - **Rare-item fatigue:** how many rare items you've found in the zones where they get rarer as you find them: Lufaise Meadows, Misareaux Coast and Ghelsba Outpost for logging, Halvung, Gusgen Mines and Ifrit's Cauldron for mining, and the Adaman and Khroma caps in Mount Zhayolm. If the addon doesn't know your count, it says Unknown instead of guessing. Harvesting and Excavation have no rare-item fatigue, so those tabs don't have this section.
 - **Today's items:** everything you've gathered today and how many of each, saved separately for each character and activity.
@@ -39,9 +39,9 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 ### Window
 
 - **Tabs:** Fishing and Digging are on the first row, with Harvesting, Logging, Mining and Excavation on the second. Click one to switch. By default the window switches for you to whatever you're doing.
-- **Settings:** the cog at the top right opens scale and opacity sliders, the theme, Lock, Reset Position, Reset Session, the automatic tab switch and Compact Mode. All six tabs share the same window, colours and settings.
+- **Settings:** the cog at the top right opens scale and opacity sliders, the theme, the font, Lock, Reset Position, Reset Session, the automatic tab switch and Compact Mode. All six tabs share the same window, colours and settings.
 - **Compact Mode:** shrinks the window to the open tab's name and today's count, like `137 / 200` for fishing or `45 / 100` for digging. The gathering tabs have no daily limit, so they show `12 finds`. The cog stays beside the count, and the On the Line popup still appears when something bites. Turn it off from the cog, the right-click menu or `/ptrack compact`.
-- **Themes:** **Phoenix** (the default) uses the Phoenix site colours. **Classic** looks like the game's own menus. **Lines**, **Silver**, **Violet**, **Stone**, **Gray**, **Parchment** and **Teal** are the game's other window styles. All of them except Phoenix use the window art from your game files, and if it can't be read the window gets a plain background instead. Pick one from the cog, the right-click menu or `/ptrack theme`.
+- **Themes:** the Phoenix site colours, a dark grey Neutral, or one of the game's own window styles. See [Themes](#themes).
 
 ## Installing
 
@@ -68,7 +68,8 @@ If you used Phoenix Fish Track before, unload it with `/addon unload phoenixfish
 | `/ptrack scale <0.5-3>` | Change the window size |
 | `/ptrack auto` | Turn automatic tab switching on or off |
 | `/ptrack compact` | Turn Compact Mode on or off |
-| `/ptrack theme <name>` | Change the window's look: `phoenix`, `classic`, `lines`, `silver`, `violet`, `stone`, `gray`, `parchment` or `teal` |
+| `/ptrack theme <name>` | Change the window's look: `phoenix`, `neutral`, `classic`, `lines`, `silver`, `violet`, `stone`, `gray`, `parchment` or `teal` |
+| `/ptrack font <normal \| outline \| game>` | Change the text in the game window themes |
 | `/pfish set <count>` / `/pdig set <count>` | Correct today's count |
 | `/pfish account <name>` / `/pdig account <name>` | Share one count between characters on the same account |
 | `/pfish account` / `/pdig account` | Count this character on its own again |
@@ -83,7 +84,7 @@ If you used Phoenix Fish Track before, unload it with `/addon unload phoenixfish
 | `/plog fatigue <count>` / `/pmine fatigue <count>` | Set how many rare items you've found in this zone since you zoned in |
 | `/pmine cap <item-id> <count>` | Set how many of a capped ore you've found in Mount Zhayolm since its last reset. The item ID is `646` for Adaman and `685` for Khroma |
 
-`/phoenixtracker` works in place of `/ptrack`. Click the cog at the top right of the window to open its settings: scale and opacity sliders, the theme, Lock, Reset Position (moves both windows back to their starting spots), Reset Session (for the open tab), the automatic tab switch and Compact Mode. It works with a left click, so it's usable on a controller or Steam Deck. The same options, plus Hide, are also in the right-click menu. In Compact Mode the cog sits beside the count.
+`/phoenixtracker` works in place of `/ptrack`. Click the cog at the top right of the window to open its settings: scale and opacity sliders, the theme, the font, Lock, Reset Position (moves both windows back to their starting spots), Reset Session (for the open tab), the automatic tab switch and Compact Mode. It works with a left click, so it's usable on a controller or Steam Deck. The same options, plus Hide, are also in the right-click menu. In Compact Mode the cog sits beside the count.
 
 ## How catches are counted
 
@@ -97,6 +98,10 @@ The 200 limit is shared by every character on your account. The addon can't see 
 If the count ever drifts, for example because you fished with the addon unloaded, fix it with `/pfish set <count>`.
 
 Session **Casts** includes empty casts and cancellations. **Nothing** counts casts where nothing bites; **Cancelled** includes giving up with a lure and casts interrupted before a result. These do not use the daily catch allowance. A cast that ends without a result message may take a moment to appear as cancelled.
+
+## Active time
+
+Every tab's Session section shows **Active**, the time you've actually spent on the activity, and **Total**, the time since your first cast, dig or gather. The Active clock runs from each action until 30 seconds after it ends: from the cast until the fish is caught or lost, or from each dig or gather. If you start again within those 30 seconds it keeps going, otherwise it stops and the cell reads **Paused**. Walking to a new spot, a trip to town or time away doesn't count, and an action the addon never sees end stops counting after 3 minutes. Per hour and the time left to the daily limit use Active time. Once you reach the daily limit (200 catches, or 100 dig finds), Active and Total both stop, since there's nothing left to get until the JST midnight reset. The JST reset starts a new session in every tab, so Active, Total, Per hour, Gained and the rest all count from your first cast, dig or gather of the new day.
 
 ## What's on the line
 
@@ -270,13 +275,37 @@ The item odds are the odds of each item once an attempt finds something, not per
 
 The gathering data comes from the [Phoenix server code](https://github.com/phoenixffxi/Phoenix). It uses the server's gathering tables (which it calls HELM), its era changes, and the scripts and IDs of the gathering points. The `source` table at the top of `helmdata.lua` records which server commit it was taken from. When Phoenix changes its gathering, the data is updated in a new release.
 
+## Themes
+
+Pick a theme under the cog, from the right-click menu, or with `/ptrack theme`. It's saved for each character.
+
+| Theme | Look |
+|---|---|
+| Phoenix | Dark red and ember, after phoenix-xi.com. The starting theme |
+| Neutral | Dark grey with blue buttons |
+| Classic | The game's blue and gold menus, Window Type 6 |
+| Lines, Silver, Violet, Stone, Gray, Parchment, Teal | The game's other window styles, Window Types 1 to 5, 7 and 8 |
+
+Classic and the other game window themes use the window art from your own game files (`ROM/0/14.DAT` to `21.DAT`). Nothing from the game ships with the addon. If a file can't be read, the addon says so once in chat and uses a plain background.
+
+Those themes can also change their text, under **Font** in the settings or with `/ptrack font`:
+
+| Font | Look |
+|---|---|
+| Normal | The same font as every other ImGui window. The starting font |
+| Outlined | The normal font with a dark outline, which is easier to read over the window art |
+| Game | The game's own chat font, with its large italic digits for the daily count |
+
+The game's font is read from your game files too (`ROM/119/51.DAT`, or another region's copy if that one isn't there). It's a picture font that only looks right at its own size, so it's used when the window's scale is 1. At any other scale, and for text outside plain English letters and symbols, you get the outlined font instead.
+
 ## Files
 
 | File | What it holds |
 |---|---|
 | `phoenixtracker.lua` | The window, header, tabs, settings panel and commands |
 | `ui.lua` | The themes, colours and drawing helpers every tab shares |
-| `art.lua` | Loads the game's window background for the Classic theme |
+| `art.lua` | Loads the game's window art for the themes that use it |
+| `gamefont.lua` | Reads the game's own font for those themes |
 | `fishing.lua` | The Fishing tab |
 | `fishdata.lua`, `catchpool.lua`, `offsets.lua`, `rumble.lua` | Fishing data and helpers |
 | `digging.lua` | The Digging tab |
@@ -289,10 +318,12 @@ Today's counts are saved in Ashita's `config/addons/phoenixtracker` folder, in `
 
 ### Adding a tab
 
-Each tab is a module that returns a table with `key`, `label`, `defaults` and the functions `init`, `ready`, `day`, `account`, `progress`, `fit_width`, `draw`, `render_popups`, `reset_session`, `reset_positions`, `reload`, `help`, `command`, `packet_in`, `present` and `unload`. Add it to `TAB_ROWS`, `COMMANDS` and `TAB_WORDS` in `phoenixtracker.lua`. Use `COLOR` and the helpers in `ui.lua` so it matches the rest of the window.
+Each tab is a module that returns a table with `key`, `label`, `defaults` and the functions `init`, `ready`, `day`, `account`, `progress`, `fit_width`, `draw`, `render_popups`, `reset_session`, `reset_positions`, `reload`, `help`, `command`, `packet_in`, `present` and `unload`. Add it to `TAB_ROWS`, `COMMANDS` and `TAB_WORDS` in `phoenixtracker.lua`. Use `COLOR` and the helpers in `ui.lua` so it matches the rest of the window and follows the theme. Read colours from `COLOR` when you draw rather than copying them, since a theme change refills it.
 
 ## Credits
 
 - **Skold** made Phoenix Fish Track, which became the Fishing tab, and the Harvesting, Logging, Mining and Excavation tabs.
-- **Grimwald** made the Digging tab and turned the addon into Phoenix Tracker, with a tab for each activity.
+- **Grimwald** made the Digging tab and turned the addon into Phoenix Tracker, with a tab for each activity. They also added the Neutral theme, the Outlined and Game fonts, and active time.
+- **Reverie** suggested building the font from the game files, and came up with drawing text in the game's style without loading a font into ImGui, in phoenixchat. The Outlined and Game fonts are built on both.
 - **Slowed** made the On the Line panel that lists what could be on your line, and the On Hook Display choices that show whether to reel in.
+- **Derp** tested in game and found the gathering tabs' window resizing on every gather and the game font flickering when targeting.

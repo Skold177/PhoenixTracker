@@ -47,6 +47,7 @@ local default_settings = T{
     auto_switch = true,
     compact     = false,
     theme       = 'phoenix',
+    font        = 'normal',   -- Text in the game window themes, one of ui.FONTS.
 };
 for _, tab in ipairs(TABS) do
     for key, value in pairs(tab.defaults) do
@@ -98,6 +99,20 @@ local function set_theme(name)
     settings.save();
 end
 
+local function set_font(name)
+    ctx.settings.font = name;
+    settings.save();
+end
+
+local function is_font(name)
+    for _, font in ipairs(ui.FONTS) do
+        if (font == name) then
+            return true;
+        end
+    end
+    return false;
+end
+
 local function toggle_compact()
     ctx.settings.compact = not ctx.settings.compact;
     settings.save();
@@ -142,7 +157,7 @@ local function draw_cog(scale)
     local x1, y1 = imgui.GetItemRectMax();
     local pos    = { (x0 + x1 - glyph.X0 - glyph.X1) / 2, (y0 + y1 - glyph.Y0 - glyph.Y1) / 2 };
     local color  = pt.show_settings and COLOR.text or COLOR.muted;
-    imgui.GetWindowDrawList():AddText(pos, imgui.GetColorU32(color), COG);
+    ui.add_text(imgui.GetWindowDrawList(), pos[1], pos[2], color, COG);
 end
 
 local function draw_header(width, scale, tab)
@@ -153,10 +168,10 @@ local function draw_header(width, scale, tab)
     local day = ('%s JST'):fmt(tab.day());
     local cog = cog_width(scale);
 
-    imgui.AlignTextToFramePadding();
-    imgui.TextColored(COLOR.peach, who);
+    ui.align_to_frame();
+    ui.text(COLOR.peach, who);
     imgui.SameLine(PADDING + width - cog - 8 - text_width(day));
-    imgui.TextColored(COLOR.muted, day);
+    ui.text(COLOR.muted, day);
     imgui.SameLine(PADDING + width - cog);
     draw_cog(scale);
 end
@@ -192,7 +207,7 @@ end
 local function setting_slider(id, key, low, high, format, step, width, live)
     imgui.SetNextItemWidth(width);
     local buffer = { pt.pending[key] or ctx.settings[key] };
-    if (imgui.SliderFloat(('##pt_%s_%s'):fmt(id, key), buffer, low, high, format, ImGuiSliderFlags_AlwaysClamp)) then
+    if (ui.slider(('##pt_%s_%s'):fmt(id, key), buffer, low, high, format, ImGuiSliderFlags_AlwaysClamp)) then
         local value = math.floor(buffer[1] / step + 0.5) * step;
         if (live) then
             ctx.settings[key] = value;
@@ -210,15 +225,15 @@ local function setting_slider(id, key, low, high, format, step, width, live)
 end
 
 local function menu_slider(label, key, low, high, format, step, live)
-    imgui.TextColored(COLOR.muted, label);
+    ui.text(COLOR.muted, label);
     setting_slider('menu', key, low, high, format, step, 160, live);
 end
 
 -- The label column fits the longest label at the current font, so no label is clipped at small scales.
 local function settings_label(label)
     local indent = math.max(text_width('Scale'), text_width('Opacity'), text_width('Theme')) + 8;
-    imgui.AlignTextToFramePadding();
-    imgui.TextColored(COLOR.muted, label);
+    ui.align_to_frame();
+    ui.text(COLOR.muted, label);
     imgui.SameLine(PADDING + indent);
     return indent;
 end
@@ -241,16 +256,36 @@ local function theme_row(width)
     end
 end
 
+local FONT_LABELS = { normal = 'Normal', outline = 'Outlined', game = 'Game' };
+
+-- Only the game window themes change their text, so the row is only there for them.
+local function font_row(width)
+    if (not ui.framed) then
+        return;
+    end
+    local indent       = settings_label('Font');
+    local button_width = (width - indent - (#ui.FONTS - 1) * 8) / #ui.FONTS;
+    for index, name in ipairs(ui.FONTS) do
+        if (index > 1) then
+            imgui.SameLine();
+        end
+        if (toggle_button(('%s##pt_panel_font_%s'):fmt(FONT_LABELS[name], name), ctx.settings.font == name, button_width)) then
+            set_font(name);
+        end
+    end
+end
+
 local function draw_settings(width, tab)
     if (not pt.show_settings) then
         return;
     end
 
     imgui.Spacing();
-    imgui.TextColored(COLOR.muted, 'SETTINGS');
+    ui.text(COLOR.muted, 'SETTINGS');
     settings_row('Scale', 'scale', 0.5, 3.0, '%.2f', 0.05, width, false);
     settings_row('Opacity', 'alpha', 0.3, 1.0, '%.2f', 0.01, width, true);
     theme_row(width);
+    font_row(width);
 
     local button_width = (width - 16) / 3;
     if (toggle_button('Lock##pt_panel_lock', ctx.settings.locked, button_width)) then
@@ -279,32 +314,40 @@ local function draw_context_menu(tab)
     if (not imgui.BeginPopupContextWindow()) then
         return;
     end
-    if (imgui.MenuItem('Lock Window', nil, ctx.settings.locked)) then
+    local reset_label = ('Reset %s Session'):fmt(tab.label);
+    local width       = ui.menu_width({ 'Lock Window', 'Switch Tab Automatically', 'Compact Mode', reset_label, 'Reset Position', 'Hide' });
+
+    if (ui.menu_item('Lock Window', ctx.settings.locked, width)) then
         ctx.settings.locked = not ctx.settings.locked;
         settings.save();
     end
-    if (imgui.MenuItem('Switch Tab Automatically', nil, ctx.settings.auto_switch)) then
+    if (ui.menu_item('Switch Tab Automatically', ctx.settings.auto_switch, width)) then
         ctx.settings.auto_switch = not ctx.settings.auto_switch;
         settings.save();
     end
-    if (imgui.MenuItem('Compact Mode', nil, ctx.settings.compact)) then
+    if (ui.menu_item('Compact Mode', ctx.settings.compact, width)) then
         toggle_compact();
     end
     if (imgui.BeginMenu('Theme')) then
+        local names = {};
+        for index, name in ipairs(ui.THEME_ORDER) do
+            names[index] = ui.THEMES[name].label;
+        end
+        local names_width = ui.menu_width(names);
         for _, name in ipairs(ui.THEME_ORDER) do
-            if (imgui.MenuItem(ui.THEMES[name].label, nil, ctx.settings.theme == name)) then
+            if (ui.menu_item(ui.THEMES[name].label, ctx.settings.theme == name, names_width)) then
                 set_theme(name);
             end
         end
         imgui.EndMenu();
     end
-    if (imgui.MenuItem(('Reset %s Session'):fmt(tab.label))) then
+    if (ui.menu_item(reset_label, nil, width)) then
         tab.reset_session();
     end
-    if (imgui.MenuItem('Reset Position')) then
+    if (ui.menu_item('Reset Position', nil, width)) then
         pt.reset_position = true;
     end
-    if (imgui.MenuItem('Hide')) then
+    if (ui.menu_item('Hide', nil, width)) then
         ctx.settings.visible = false;
         settings.save();
     end
@@ -352,18 +395,13 @@ end
 
 local function draw_compact(width, scale, tab, font, font_size)
     local count, limit = tab.progress();
-    imgui.TextColored(COLOR.muted, tab.label);
+    ui.text(COLOR.muted, tab.label);
     local top = imgui.GetCursorPosY();
-    imgui.PushFont(font, font_size * 2.0);
-    local big = imgui.GetFontSize();
-    imgui.TextColored((limit and count >= limit) and COLOR.success or COLOR.text, tostring(count));
-    imgui.PopFont();
-    local small = imgui.GetFontSize();
-    imgui.SameLine();
-    imgui.SetCursorPosY(top + (big - small) * 0.8);
-    imgui.TextColored(COLOR.muted, limit and ('/ %d'):fmt(limit) or 'finds');
+    local drop, height = ui.big_number((limit and count >= limit) and COLOR.success or COLOR.text, tostring(count), font, font_size);
+    imgui.SetCursorPosY(top + drop);
+    ui.text(COLOR.muted, limit and ('/ %d'):fmt(limit) or 'finds');
     imgui.SameLine(0, 12 * scale);
-    imgui.SetCursorPosY(top + (big - imgui.GetFrameHeight()) / 2);
+    imgui.SetCursorPosY(top + (height - imgui.GetFrameHeight()) / 2);
     draw_cog(scale);
     draw_settings(width, tab);
 end
@@ -386,6 +424,7 @@ local function render_main(scale, width)
 
     local is_open = T{ true };
     if (imgui.Begin('PhoenixTracker##phoenixtracker', is_open, flags)) then
+        ui.window_begun();
         local font      = imgui.GetFont();
         local font_size = imgui.GetFontSize() * scale;
         imgui.PushFont(font, font_size);
@@ -403,6 +442,7 @@ local function render_main(scale, width)
         remember_position();
         imgui.PopFont();
     end
+    ui.window_ended();
     imgui.End();
 
     if (not is_open[1]) then
@@ -429,6 +469,7 @@ local function render()
     end
 
     local scale = ctx.settings.scale;
+    ui.begin_frame(scale, ctx.settings.font);
     local width = window_width(scale);
 
     local color_count, var_count = ui.push_theme(ctx.settings.alpha);
@@ -464,6 +505,7 @@ local TAB_WORDS = {
 };
 
 local THEME_LIST = table.concat(ui.THEME_ORDER, ' | ');
+local FONT_LIST  = table.concat(ui.FONTS, ' | ');
 
 local function print_help(prefix, tab)
     ui.say(('%s - show or hide the window'):fmt(prefix));
@@ -474,6 +516,7 @@ local function print_help(prefix, tab)
     ui.say(('%s auto - switch tabs automatically when you fish, dig or gather, on or off'):fmt(prefix));
     ui.say(('%s compact - show only today\'s count, on or off'):fmt(prefix));
     ui.say(('%s theme <%s> - change the window\'s look'):fmt(prefix, THEME_LIST));
+    ui.say(('%s font <%s> - text in the game window themes: normal, outlined, or the game\'s own font at scale 1'):fmt(prefix, FONT_LIST));
     tab.help(prefix);
 end
 
@@ -520,6 +563,14 @@ ashita.events.register('command', 'phoenixtracker_command', function (e)
         end
         ctx.settings.scale = math.min(3.0, math.max(0.5, scale));
         settings.save();
+    elseif (sub == 'font') then
+        local font = (args[3] or ''):lower();
+        if (not is_font(font)) then
+            ui.say(('Usage: %s font <%s>'):fmt(prefix, FONT_LIST));
+            return;
+        end
+        set_font(font);
+        ui.say(('Font set to %s.%s'):fmt(font, ui.framed and '' or ' It shows in the game window themes, like Classic.'));
     elseif (sub == 'auto') then
         ctx.settings.auto_switch = not ctx.settings.auto_switch;
         settings.save();

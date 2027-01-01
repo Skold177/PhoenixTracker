@@ -158,7 +158,7 @@ class TrackerIntegrationTests(unittest.TestCase):
             with self.subTest(word=word):
                 self.command('/ptrack theme ' + word)
                 self.assertEqual(self.h.settings.theme, 'classic')
-        self.assertIn('Usage: /ptrack theme <phoenix | classic | lines | silver | violet | stone | gray | parchment | teal>', self.h.messages)
+        self.assertIn('Usage: /ptrack theme <phoenix | neutral | classic | lines | silver | violet | stone | gray | parchment | teal>', self.h.messages)
         self.command('/ptrack theme phoenix')
         self.assertEqual(list(ui.COLOR.abyss.values()), phoenix_abyss)
 
@@ -172,7 +172,7 @@ class TrackerIntegrationTests(unittest.TestCase):
                 self.assertEqual(set(ui.THEMES[name].colors.keys()), keys)
                 self.command('/ptrack theme ' + name)
                 self.assertEqual(self.h.settings.theme, name)
-                self.assertEqual(ui.framed, name != 'phoenix')
+                self.assertEqual(ui.framed, name not in ('phoenix', 'neutral'))
                 for compact in (False, True):
                     self.h.settings.compact = compact
                     self.h.dispatch('d3d_present')
@@ -195,7 +195,7 @@ class TrackerIntegrationTests(unittest.TestCase):
         self.h.combo_items.clear()
         self.h.dispatch('d3d_present')
         self.assertEqual([label.split('##')[0] for label, _ in self.h.combo_items],
-                         ['Phoenix', 'Classic', 'Lines', 'Silver', 'Violet', 'Stone', 'Gray', 'Parchment', 'Teal'])
+                         ['Phoenix', 'Neutral', 'Classic', 'Lines', 'Silver', 'Violet', 'Stone', 'Gray', 'Parchment', 'Teal'])
         self.assertEqual([label.split('##')[0] for label, on in self.h.combo_items if on], ['Teal'])
 
     def test_game_window_frames_never_clip_past_the_screen_edge(self):
