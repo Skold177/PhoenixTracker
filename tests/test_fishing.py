@@ -74,6 +74,59 @@ class FishingLifecycleTests(unittest.TestCase):
                     self.assertEqual(self.pf.session.casts, 1)
                     self.assertEqual(self.outcome('gaveup'), int(outcome in (0x24, 0x25)))
 
+    def test_a_hooked_fish_at_midnight_keeps_its_cast_and_bite(self):
+        self.h.present()
+        self.animation(56)
+        self.message(0x04)
+        self.animation(0)
+        self.animation(56)
+        self.message(0x08)
+        self.animation(57)
+        self.h.advance(5, day='2026-10-09')
+        self.h.present()
+        self.assertEqual((self.pf.session.casts, self.pf.session.bites), (0, 1))
+        self.h.advance(10)
+        self.message(0x27, 0x027)
+        self.animation(0)
+        self.settle()
+        self.assertEqual((self.pf.session.casts, self.pf.session.bites), (1, 1))
+        self.assertEqual(self.outcome('caught'), 1)
+        self.assertEqual(self.pf.daily.points, 1)
+
+    def test_a_cast_cancelled_after_midnight_still_counts(self):
+        self.h.present()
+        self.animation(56)
+        self.h.advance(5, day='2026-10-09')
+        self.h.present()
+        self.animation(0)
+        self.settle()
+        self.assertEqual(self.pf.session.casts, 1)
+        self.assertEqual(self.outcome('gaveup'), 1)
+
+    def test_a_catch_landing_before_the_first_tick_of_the_day_counts_for_the_new_day(self):
+        self.h.present()
+        self.h.command('set', ['150'])
+        self.animation(56)
+        self.message(0x08)
+        self.h.advance(5, day='2026-10-09')
+        self.message(0x27, 0x027)         # no tick since midnight
+        self.h.present()
+        self.assertEqual(self.pf.daily.day, '2026-10-09')
+        self.assertEqual(self.pf.daily.points, 1)
+        self.assertEqual((self.pf.session.casts, self.pf.session.bites), (1, 1))
+
+    def test_gil_is_a_catch_that_does_not_count_toward_the_limit(self):
+        self.h.present()
+        self.animation(56)
+        self.message(0x33)
+        self.message(0x26, 0x027, item=1)
+        self.animation(0)
+        self.settle()
+        self.assertEqual(self.outcome('caught'), 1)
+        self.assertEqual(self.outcome('gaveup'), 0)
+        self.assertEqual(self.pf.daily.points, 0)
+        self.assertEqual(len(list(self.pf.daily.catches.keys())), 0)
+
     def test_late_nothing_replaces_provisional_cancel(self):
         self.animation(56)
         self.animation(62)

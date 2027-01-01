@@ -52,6 +52,7 @@ local MSG = T{
     LOST_LOWSKILL     = 0x14,
     GIVEUP_BAITLOSS   = 0x24,
     GIVEUP            = 0x25,
+    CATCH_GIL         = 0x26,
     CATCH             = 0x27,
     HOOKED_LARGE      = 0x32,
     HOOKED_ITEM       = 0x33,
@@ -82,6 +83,7 @@ local OUTCOMES = T{
     [MSG.CATCH_INV_FULL]    = 'full',
     [MSG.GIVEUP_BAITLOSS]   = 'gaveup',
     [MSG.GIVEUP]            = 'gaveup',
+    [MSG.CATCH_GIL]         = 'caught',
     [MSG.CATCH]             = 'caught',
     [MSG.CATCH_MULTI]       = 'caught',
     [MSG.CATCH_CHEST]       = 'chest',
@@ -371,6 +373,31 @@ local function clear_finished_hook()
     end
 end
 
+local function rollover_day()
+    if (not pf.daily or pf.daily.day == jst_day()) then
+        return;
+    end
+    pf.daily           = fresh_day();
+    pf.limit_announced = false;
+    save_daily();
+
+    -- A new day is a new session: the limit, the timers and the rates all start over together. A cast
+    -- still out moves into it with its bite, so its result has both beside it.
+    pf.session = new_session();
+    local cast = pf.cast;
+    if (not cast or cast.outcome) then
+        pf.cast = nil;
+        return;
+    end
+    cast.started       = os.time();
+    pf.session.started = cast.started;
+    pf.session.bites   = cast.hooked and 1 or 0;
+    ui.clock_start(pf.session.clock);
+    if (cast.ending_at) then
+        ui.clock_finish(pf.session.clock);
+    end
+end
+
 local function tick()
     local now = os.time();
     if (now == pf.last_tick) then
@@ -387,15 +414,7 @@ local function tick()
         return;
     end
 
-    if (pf.daily and pf.daily.day ~= jst_day()) then
-        pf.daily           = fresh_day();
-        pf.limit_announced = false;
-        save_daily();
-        -- A new day is a new session: the limit, the timers and the rates all start over together.
-        -- A cast still in the air finishes in the new one.
-        pf.session = new_session();
-        pf.cast    = nil;
-    end
+    rollover_day();
     -- Nothing bites past the limit, so the session's time stops there until the reset.
     if (pf.daily) then
         ui.session_hold(pf.session, pf.daily.points >= DAILY_LIMIT);
@@ -1030,6 +1049,8 @@ function M.packet_in(e)
     if (not message) then
         return;
     end
+    -- A result can arrive after midnight but before the next tick, and it belongs to the new day.
+    rollover_day();
 
     local hook = HOOKS[message];
     if (hook) then
@@ -1069,7 +1090,8 @@ function M.packet_in(e)
         vibrate(NOTHING);
     end
 
-    if (e.id == 0x027 and outcome == 'caught') then
+    -- Gil isn't an item and doesn't count toward the limit.
+    if (e.id == 0x027 and outcome == 'caught' and message ~= MSG.CATCH_GIL) then
         local quantity = 1;
         if (message == MSG.CATCH_MULTI) then
             quantity = u32(e.data, 0x14);

@@ -42,7 +42,7 @@ end
 -- MOONPATTERN_2 to MOONPATTERN_5, which FishingCheck uses to weight the item, monster, fish and
 -- nothing pools.
 local function moon_item(m) return wave(1.75, 3.30, m); end
-local function moon_mob(m) return clamp(1 - math.floor(m / 7), 0, 1); end
+local function moon_mob(m) return clamp(1 - m / 7, 0, 1); end
 local function moon_fish(m) return wave(0.90, 3.14, m); end
 local function moon_none(m) return wave(0.90, 0.00, m); end
 
@@ -367,35 +367,41 @@ local function fish_rows(ctx, hooked, size, fish_weight, other_weight)
 end
 
 -- Also reports whether the server's item pool is non-empty, which it is even for items too rare to
--- ever be picked.
-local function item_rows(ctx, ids)
+-- ever be picked. A quest's catch is listed without odds, because it only bites while the quest wants
+-- it and the addon can't see that.
+local function item_rows(ctx, ids, area)
     local rows   = T{};
     local pooled = false;
     for _, id in ipairs(ids) do
         local item = data.fish[id];
         if (item and item.item and (item.quest_only or key_item_ok(ctx, item.keyitem))) then
-            if (item.quest) then
-                rows:append(T{ name = item.name, skill = item.skill, note = 'quest' });
-            else
-                pooled = true;
-                local weight = math.floor(100 * item.rarity / 1000);
-                if (weight > 0) then
-                    rows:append(T{ name = item.name, skill = item.skill, weight = weight });
-                end
+            pooled = true;
+            local weight = math.floor(100 * item.rarity / 1000);
+            if (weight > 0) then
+                rows:append(T{ name = item.name, skill = item.skill, weight = weight });
             end
         end
+    end
+
+    local offer = data.quest_items[ctx.zone];
+    if (offer and (not area or not offer.area or offer.area == area.id)) then
+        local item = data.fish[offer.id];
+        rows:append(T{ name = item.name, skill = item.skill, note = 'quest' });
     end
     return add_odds(rows), pooled;
 end
 
+-- Also reports whether the server's monster pool is non-empty, which a quest's monster doesn't count for.
 local function monster_rows(ctx, area)
-    local rows = T{};
-    local seen = T{};
+    local rows   = T{};
+    local seen   = T{};
+    local pooled = false;
     for _, mob in ipairs(data.mobs[ctx.zone] or {}) do
         local here = not area or mob.area == 0 or mob.area == area.id;
         local bait = not mob.bait or mob.bait == ctx.bait_id or mob.alt_bait == ctx.bait_id;
         if (here and (not mob.nm or bait) and not seen[mob.name]) then
             seen[mob.name] = true;
+            pooled = pooled or not mob.quest;
             rows:append(T{ name = mob.name, note = mob.nm and (mob.quest and 'quest' or 'NM') or nil });
         end
     end
@@ -405,7 +411,7 @@ local function monster_rows(ctx, area)
         end
         return a.name < b.name;
     end);
-    return rows;
+    return rows, pooled;
 end
 
 local catchpool = T{ KIND = KIND };
@@ -421,13 +427,13 @@ function catchpool.build(ctx)
         area = find_area(ctx.zone, ctx.x, ctx.y, ctx.z);
     end
 
-    local ids               = catch_ids(ctx.zone, area);
-    local hooked            = hookable_fish(ctx, ids);
-    local items, has_items  = item_rows(ctx, ids);
-    local monsters          = monster_rows(ctx, area);
-    local fish_weight, rest = 0, 0;
+    local ids                = catch_ids(ctx.zone, area);
+    local hooked             = hookable_fish(ctx, ids);
+    local items, has_items   = item_rows(ctx, ids, area);
+    local monsters, has_mobs = monster_rows(ctx, area);
+    local fish_weight, rest  = 0, 0;
     if (#hooked > 0) then
-        fish_weight, rest = pool_weights(ctx, hooked, has_items, #monsters > 0);
+        fish_weight, rest = pool_weights(ctx, hooked, has_items, has_mobs);
     end
 
     return T{
