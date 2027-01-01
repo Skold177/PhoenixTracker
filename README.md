@@ -91,7 +91,7 @@ If you used Phoenix Fish Track before, unload it with `/addon unload phoenixfish
 - Every fish or item you land counts as one catch, including a multi-catch.
 - Items with no sell value don't count. They still appear in today's list, marked "no point".
 - Monsters, chests, and catches lost because your bags were full don't count.
-- The count resets at midnight Japan time (JST). The window shows the reset in your local time.
+- The count resets at midnight Japan time (JST). The window shows the reset in your local time. A cast that is still out at the reset counts in the new day's session, along with its bite.
 
 The 200 limit is shared by every character on your account. The addon can't see which account a character belongs to, so it counts each character separately by default. To share one count, run `/pfish account <name>` with the same name on each character from that account.
 
