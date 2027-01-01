@@ -127,7 +127,7 @@ The popup closes when the catch is landed or lost, when you give up, or when fis
 Each row shows the name, the skill the catch needs and its odds. Legendary fish are shown in gold.
 
 - **Fish** are the ones in your fishing spot that bite your bait and match the size in the hook message. Fish more than 100 skill above yours never bite, so they aren't listed, and neither are fish that need a key item you don't have. The odds follow the server's hook chance, which depends on how much the fish likes your bait, your skill, your rod size and the fish's rarity. With Lu Shang's or Ebisu, fish well below your skill are a little more likely. Rain and squalls make fish more likely too, which the addon can't see, so with those two rods the odds can be slightly off in bad weather.
-- **Items** are the ones that can be pulled up in your spot. Items only available during a quest are marked "quest".
+- **Items** are the ones that can be pulled up in your spot. Items that only bite for a quest are marked "quest" and have no odds.
 - **Monsters** have no odds, because they depend on which ones are already spawned. Notorious monsters are marked "NM", or "quest" if they are only there for a quest. A notorious monster that needs a particular bait is only listed when you're using that bait.
 
 If you are standing outside any fishing spot the server knows about, the popup says "Area unknown" and lists everything for the whole zone. Use `/pfish pool` to check which spot you are in before you cast.
@@ -138,7 +138,8 @@ The fish data comes from the [Phoenix server code](https://github.com/phoenixffx
 
 | Table | What it holds |
 |---|---|
-| `fish` | Every fish and item that can be caught: name, skill, size, rarity, and whether it is an item, shellfish, legendary, needs a key item or is for a quest |
+| `fish` | Every fish and item that can be caught: name, skill, size, rarity, and whether it is an item, shellfish, legendary or needs a key item |
+| `quest_items` | Items that only bite for a quest, by zone |
 | `groups` | The fish and items in each catch group |
 | `catch` | The catch group for each fishing spot in a zone |
 | `areas` | Each zone's fishing spots, with their centre, radius, height and outline |
