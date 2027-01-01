@@ -124,6 +124,18 @@ class DiggingTests(unittest.TestCase):
         self.assertEqual(self.daily()['items'][17396], 1)
         self.assertEqual((self.state().session.found, self.state().session.xp), (2, 60))
 
+    def test_a_dig_waiting_over_midnight_moves_into_the_new_session(self):
+        # Otherwise its find would have no dig beside it and the hit rate could pass 100%.
+        self.dig()
+        self.found()
+        self.h.state.x += 5
+        self.dig()
+        self.advance_day()
+        self.h.present()
+        self.assertEqual((self.state().session.digs, self.state().session.found), (1, 0))
+        self.found()
+        self.assertEqual((self.state().session.digs, self.state().session.found), (1, 1))
+
     def test_today_still_announces_its_own_cap(self):
         self.set_count(99)
         self.dig()
@@ -152,6 +164,86 @@ class DiggingTests(unittest.TestCase):
 
         self.assertIn('Clear', self.h.text)
         self.assertFalse(any('Weather unknown' in text for text in self.h.text))
+
+
+    def pool(self):
+        """The Possible Finds table as {group: {item: odds text}}, with the whole table under None."""
+        self.h.messages.clear()
+        self.h.command('pool')
+        groups = {}
+        for line in self.h.messages[1:]:
+            label = None
+            if '): ' in line:
+                label, line = line.split('): ', 1)
+            groups[label] = dict(entry.rsplit(' ', 1) for entry in line.split(', '))
+        return groups
+
+    def test_checkboxes_add_each_abilitys_finds_to_the_odds(self):
+        # 30% of finds go to one ability. Two roll in a random order: 0.3 * (1 + 0.7) / 2 each.
+        self.assertEqual(list(self.pool()), [None])
+        self.h.state.click = 'Burrow##pd_burrow'
+        self.h.draw()
+        self.assertTrue(self.h.settings.dig_burrow)
+        self.assertEqual(list(self.pool()), ['Regular (70%', 'Burrow (30%'])
+        self.h.state.click = 'Bore##pd_bore'
+        self.h.draw()
+        self.assertEqual(list(self.pool()), ['Regular (49%', 'Burrow (25.5%', 'Bore (25.5%'])
+        self.h.state.click = None
+        self.h.draw()
+        for text in ('Regular', 'Burrow', 'Bore', '49%', '25.5%'):
+            self.assertIn(text, self.h.text)
+        self.assertEqual(self.h.checkboxes[-2:], [('Burrow##pd_burrow', True), ('Bore##pd_bore', True)])
+
+    def test_commands_toggle_the_same_settings_as_the_checkboxes(self):
+        for name in ('burrow', 'bore'):
+            self.assertTrue(self.h.command(name))
+            self.assertTrue(self.h.settings['dig_' + name])
+            self.assertTrue(self.h.command(name))
+            self.assertFalse(self.h.settings['dig_' + name])
+
+    def test_odds_add_up_to_everything_in_every_zone_rank_and_time(self):
+        self.h.settings.dig_burrow = self.h.settings.dig_bore = True
+        zones = list(self.h.load('digdata').zones.keys())
+        self.assertEqual(len(zones), 26)
+        find_pool = self.h.get_upvalue('find_pool')
+        for zone in zones:
+            self.h.state.zone = zone
+            for hours in (0, 12):
+                self.h.state.now = 1791468000 + hours * 144
+                for rank in range(11):
+                    with self.subTest(zone=zone, rank=rank, hours=hours):
+                        pool = find_pool(rank)
+                        self.assertEqual(len(pool.groups), 3)
+                        self.assertAlmostEqual(sum(row.odds for group in pool.groups.values()
+                                                   for row in group.rows.values()), 100)
+                        self.assertTrue(30 <= pool.avg_xp <= 100)
+
+    def find_xp(self, zone, item):
+        self.h.state.zone = zone
+        zone_data = self.h.load('digdata').zones[zone]
+        before = self.state().session.xp
+        self.dig()
+        self.message(zone_data.msg.obtained, item)
+        return self.state().session.xp - before
+
+    def test_ability_finds_give_their_own_rank_of_experience(self):
+        # Platinum Beastcoin is only in Batallia's Burrow table, as Adept. It counts even if Burrow isn't ticked.
+        for ticked in (False, True):
+            self.h.settings.dig_burrow = ticked
+            self.h.state.x += 5
+            self.assertEqual(self.find_xp(105, 751), 80)
+
+    def test_experience_is_a_range_when_the_source_of_a_find_is_unknown(self):
+        # Ebony Log in Wajaom is Craftsman (65 XP) in the zone's table and Journeyman (60 XP) in Burrow's.
+        self.h.command('skill', ['50'])
+        self.h.command('xp', ['reset'])
+        high = self.wing().hi
+        self.find_xp(51, 702)
+        self.assertEqual((self.wing().lo, self.wing().hi), (65, high + 65))
+        self.h.settings.dig_burrow = True
+        self.h.state.x += 5
+        self.find_xp(51, 702)
+        self.assertEqual(self.wing().lo, 125)
 
 
 if __name__ == '__main__':

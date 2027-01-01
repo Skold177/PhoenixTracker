@@ -180,6 +180,7 @@ class HelmModelTests(unittest.TestCase):
         self.award(739)
         self.assertEqual(self.snap().daily.finds, 0)
         self.assertEqual(self.snap().session.finds, 1)
+        self.assertEqual(self.snap().session.attempts, 1)
         self.assertEqual(self.snap().fatigue.depletion.count, 1)
 
     def test_mount_caps_reset_on_entry_after_deadline_only(self):

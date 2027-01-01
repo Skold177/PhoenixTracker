@@ -1,4 +1,4 @@
-"""The game's own font in Classic: reading letter widths from the font sheet, and when it's used."""
+"""The game's own font: reading letter widths from the font sheet, and when it's used."""
 
 import unittest
 
@@ -28,10 +28,10 @@ def cell_origin(char):
 class GlyphWidthTests(unittest.TestCase):
     def setUp(self):
         self.h = Harness()
-        self.datfile = self.h.load('datfile')
+        self.gamefont = self.h.load('gamefont')
 
     def texture(self, pixels, fourcc='DXT3'):
-        return self.h.table({'width': SHEET_WIDTH, 'height': ROWS, 'fourcc': fourcc,
+        return self.h.table({'width': SHEET_WIDTH, 'height': ROWS, 'format': fourcc,
                              'blocks': dxt3_sheet(pixels)})
 
     def test_each_letter_is_as_wide_as_its_drawn_columns(self):
@@ -39,51 +39,51 @@ class GlyphWidthTests(unittest.TestCase):
         ix, iy = cell_origin('i')
         pixels = [(ax + x, ay + y) for x in range(3, 10) for y in range(2, 13)]
         pixels += [(ix + 5, iy + 4), (ix + 6, iy + 9)]
-        widths = self.datfile.glyph_widths(self.texture(pixels))
+        widths = self.gamefont.glyph_widths(self.texture(pixels))
         self.assertEqual((widths[ord('A')]['left'], widths[ord('A')]['width']), (3, 7))
         self.assertEqual((widths[ord('i')]['left'], widths[ord('i')]['width']), (5, 2))
 
     def test_letters_with_nothing_drawn_are_left_out(self):
-        widths = self.datfile.glyph_widths(self.texture([]))
+        widths = self.gamefont.glyph_widths(self.texture([]))
         self.assertIsNone(widths[ord('B')])
         self.assertIsNone(widths[ord(' ')])
 
     def test_only_dxt3_sheets_are_read(self):
-        self.assertIsNone(self.datfile.glyph_widths(self.texture([], fourcc='DXT1')))
+        self.assertIsNone(self.gamefont.glyph_widths(self.texture([], fourcc='DXT1')))
 
 
 class DoubleAlphaTests(unittest.TestCase):
     def test_alpha_doubles_up_to_opaque_and_colour_is_untouched(self):
         h = Harness()
-        datfile = h.load('datfile')
+        gamefont = h.load('gamefont')
         alpha = bytes([0x00, 0x21, 0x84, 0xFF, 0x77, 0x08, 0x80, 0x10])
         colour = bytes(range(8))
-        doubled = datfile.double_alpha(h.table({'name': 'font', 'width': 4, 'height': 4, 'fourcc': 'DXT3',
+        doubled = gamefont.double_alpha(h.table({'width': 4, 'height': 4, 'format': 'DXT3',
                                                 'blocks': alpha + colour}))
         as_bytes = h.lua.eval('function(t) return { t.blocks:byte(1, -1) } end')
         self.assertEqual(bytes(as_bytes(doubled).values()),
                          bytes([0x00, 0x42, 0xF8, 0xFF, 0xEE, 0x0F, 0xF0, 0x20]) + colour)
-        self.assertIsNone(datfile.double_alpha(h.table({'fourcc': 'DXT1', 'blocks': b''})))
+        self.assertIsNone(gamefont.double_alpha(h.table({'format': 'DXT1', 'blocks': b''})))
 
     def test_black_specks_in_a_drawn_outline_take_the_outline_grey(self):
         h = Harness()
-        datfile = h.load('datfile')
+        gamefont = h.load('gamefont')
         grey, black = 0x2800, 0x0000                 # red 41ish and 0, as the digit outlines are
         # Pixel 0 drawn and black (index 1), pixel 1 drawn and grey (index 0), pixel 2 see-through
         # and black, the rest see-through grey.
         alpha = bytes([0xFF, 0x00]) + bytes(6)
         colour = grey.to_bytes(2, 'little') + black.to_bytes(2, 'little') + bytes([0b00000001, 0b00000000, 0, 0])
         block = alpha + colour
-        evened = datfile.even_outline(h.table({'name': 'font', 'width': 4, 'height': 4, 'fourcc': 'DXT3', 'blocks': block}))
+        evened = gamefont.even_outline(h.table({'width': 4, 'height': 4, 'format': 'DXT3', 'blocks': block}))
         as_bytes = h.lua.eval('function(t) return { t.blocks:byte(1, -1) } end')
         out = bytes(as_bytes(evened).values())
         self.assertEqual(out[:12], block[:12])
         self.assertEqual(out[12] & 0b11, 0)          # the drawn black pixel now uses the grey
         self.assertEqual(out[12] & 0b110000, 0)      # the see-through one was left alone
-        self.assertIsNone(datfile.even_outline(h.table({'fourcc': 'DXT1', 'blocks': b''})))
+        self.assertIsNone(gamefont.even_outline(h.table({'format': 'DXT1', 'blocks': b''})))
 
     def test_each_digit_box_is_inside_the_sheet_and_in_order(self):
-        digits = Harness().load('datfile').DIGITS
+        digits = Harness().load('gamefont').DIGITS
         boxes = [tuple(digits[str(d)].values()) for d in range(10)]
         for left, right in boxes:
             self.assertTrue(0 <= left < right <= 256)
@@ -95,14 +95,8 @@ FAKE_FONT = r'''
 local glyphs = {}
 fake_numbers = nil
 for code = 0x21, 0x7E do glyphs[code] = { left = 0, width = 5 } end
-package.preload.skin = function()
-    return {
-        window_type = function(pinned) return (pinned and pinned >= 0) and pinned or 0 end,
-        get = function() return nil end,
-        font = function() return { id = 77, width = 1024, height = 2048, glyphs = glyphs, numbers = fake_numbers } end,
-        release = function() end,
-        draw = function() end,
-    }
+require('gamefont').get = function()
+    return { id = 77, width = 1024, height = 2048, glyphs = glyphs, numbers = fake_numbers }
 end
 '''
 
@@ -113,6 +107,10 @@ class GameFontTests(unittest.TestCase):
         self.h.lua.execute(FAKE_FONT)
         self.h.start_main()
         self.ui = self.h.load('ui')
+        self.command('/ptrack font game')
+
+    def command(self, text):
+        self.h.dispatch('command', command=text, blocked=False)
 
     def render(self):
         self.h.lua.execute('drawn_images = {}; drawn_text = {}')
@@ -121,8 +119,8 @@ class GameFontTests(unittest.TestCase):
     def images(self):
         return len(list(self.h.lua.globals().drawn_images.values()))
 
-    def test_classic_at_scale_one_measures_and_draws_in_the_game_font(self):
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
+    def test_a_game_theme_at_scale_one_measures_and_draws_in_the_game_font(self):
+        self.command('/ptrack theme classic')
         self.render()
         # Five pixels a letter, one between letters, four for a space, nothing after the last letter.
         self.assertEqual(self.ui.text_width('AB'), 11)
@@ -130,7 +128,7 @@ class GameFontTests(unittest.TestCase):
         self.assertGreater(self.images(), 0)
 
     def test_the_game_font_is_only_used_at_scale_one(self):
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
+        self.command('/ptrack theme classic')
         self.h.settings.scale = 1.5
         self.render()
         self.assertEqual(self.images(), 0)
@@ -139,22 +137,31 @@ class GameFontTests(unittest.TestCase):
     def test_other_themes_never_use_it(self):
         for theme in ('phoenix', 'neutral'):
             with self.subTest(theme=theme):
-                self.h.settings.theme = theme
+                self.command('/ptrack theme ' + theme)
                 self.render()
                 self.assertEqual(self.images(), 0)
 
-    def test_font_outline_switches_classic_back_to_the_outlined_normal_font(self):
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
-        self.h.dispatch('command', command='/ptrack font outline', blocked=False)
-        self.assertFalse(self.h.settings.game_font)
-        self.render()
-        self.assertEqual(self.images(), 0)
-        self.assertGreater(len(list(self.h.lua.globals().drawn_text.values())), 0)
-        self.h.dispatch('command', command='/ptrack font game', blocked=False)
-        self.assertTrue(self.h.settings.game_font)
+    def test_every_game_window_theme_uses_it(self):
+        for theme in ('classic', 'lines', 'silver', 'violet', 'stone', 'gray', 'parchment', 'teal'):
+            with self.subTest(theme=theme):
+                self.command('/ptrack theme ' + theme)
+                self.render()
+                self.assertGreater(self.images(), 0)
+
+    def test_font_choices_switch_how_text_is_drawn(self):
+        self.command('/ptrack theme classic')
+        for font, outlined in (('outline', True), ('normal', False)):
+            with self.subTest(font=font):
+                self.command('/ptrack font ' + font)
+                self.assertEqual(self.h.settings.font, font)
+                self.render()
+                self.assertEqual(self.images(), 0)
+                drawn = list(self.h.lua.globals().drawn_text.values())
+                # Outlined text is drawn ten times: eight outline copies and two for the stroke.
+                self.assertEqual(drawn.count('DAILY CATCHES'), 10 if outlined else 0)
 
     def test_each_letter_is_drawn_with_a_ring_then_its_fill(self):
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
+        self.command('/ptrack theme classic')
         self.render()
         self.h.lua.execute('drawn_images = {}')
         self.ui.text(self.ui.COLOR.text, 'AB')
@@ -162,7 +169,7 @@ class GameFontTests(unittest.TestCase):
         self.assertEqual(self.images(), 18)
 
     def test_dark_text_on_a_bright_banner_gets_no_ring(self):
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
+        self.command('/ptrack theme classic')
         self.render()
         self.h.lua.execute('drawn_images = {}')
         self.ui.text(self.h.lua.table(0.1, 0.1, 0.1, 1), 'AB')
@@ -170,23 +177,23 @@ class GameFontTests(unittest.TestCase):
 
     def use_numbers(self):
         self.h.lua.execute("fake_numbers = { id = 88, width = 256, height = 256, top = 131, bottom = 154, "
-                           "digits = require('datfile').DIGITS }")
+                           "digits = require('gamefont').DIGITS }")
 
     def big(self, text):
         self.h.lua.execute('drawn_images = {}; drawn_text = {}')
-        drop = self.ui.big_number(self.ui.COLOR.text, text, self.h.lua.eval('{}'), 16)
+        drop, _ = self.ui.big_number(self.ui.COLOR.text, text, self.h.lua.eval('{}'), 16)
         return drop, [i for i in self.h.lua.globals().drawn_images.values()]
 
     def test_the_daily_count_uses_the_game_digits_when_they_loaded(self):
         self.use_numbers()
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
+        self.command('/ptrack theme classic')
         self.render()
         drop, images = self.big('163')
         self.assertEqual(images, [88, 88, 88])
         self.assertGreater(drop, 0)
 
     def test_the_count_falls_back_to_the_normal_font(self):
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
+        self.command('/ptrack theme classic')
         self.render()
         for text, numbers in (('163', False), ('1,234', True)):
             with self.subTest(text=text, numbers=numbers):
@@ -196,20 +203,8 @@ class GameFontTests(unittest.TestCase):
                 _, images = self.big(text)
                 self.assertNotIn(88, images)
 
-    def begun(self):
-        self.h.lua.execute("begun = {}; local imgui = require('imgui'); "
-                           "imgui.Begin = function(name) begun[#begun + 1] = name; return true end")
-        self.render()
-        return list(self.h.lua.globals().begun.values())
-
-    def test_the_title_is_drawn_in_the_game_font_with_the_same_window_id(self):
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
-        self.assertIn('###phoenixtracker', self.begun())
-        self.h.dispatch('command', command='/ptrack theme phoenix', blocked=False)
-        self.assertIn('PhoenixTracker###phoenixtracker', self.begun())
-
     def test_table_headers_menus_and_sliders_use_the_game_font_under_classic(self):
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
+        self.command('/ptrack theme classic')
         self.render()
         self.h.lua.execute("""
             local imgui = require('imgui')
@@ -235,7 +230,7 @@ class GameFontTests(unittest.TestCase):
     def test_another_addon_leaving_imgui_at_another_size_does_not_switch_fonts(self):
         # Between windows ImGui can be left at another addon's size (one did when targeting). Inside
         # our own window it's back to the window's size, so the game font must stay on.
-        self.h.dispatch('command', command='/ptrack theme classic 2', blocked=False)
+        self.command('/ptrack theme classic')
         self.h.lua.execute("""
             local imgui = require('imgui')
             local size = 21
@@ -248,13 +243,24 @@ class GameFontTests(unittest.TestCase):
         """)
         self.render()
         self.assertGreater(self.images(), 0)
-        self.assertIn('###phoenixtracker', list(self.h.lua.globals().begun.values()))
         self.assertEqual(self.ui.text_width('AB'), 11)
 
     def test_a_bad_font_choice_is_refused(self):
-        self.h.dispatch('command', command='/ptrack font comic', blocked=False)
-        self.assertTrue(self.h.settings.game_font)
-        self.assertIn('Usage: /ptrack font <game | outline>', self.h.messages)
+        for pick in ('comic', 'concat', ''):
+            with self.subTest(pick=pick):
+                self.command('/ptrack font ' + pick)
+                self.assertEqual(self.h.settings.font, 'game')
+        self.assertIn('Usage: /ptrack font <normal | outline | game>', self.h.messages)
+
+    def test_a_missing_game_font_is_said_once_and_falls_back(self):
+        h = Harness()
+        h.start_main()
+        for text in ('/ptrack theme classic', '/ptrack font game'):
+            h.dispatch('command', command=text, blocked=False)
+        for _ in range(3):
+            h.dispatch('d3d_present')
+        said = [m for m in h.messages if m.startswith('Game font:')]
+        self.assertEqual(said, ['Game font: the game folder was not found, using the normal font with an outline.'])
 
 
 if __name__ == '__main__':

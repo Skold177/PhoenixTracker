@@ -362,6 +362,10 @@ function helm.new(type_id)
         return '';
     end
 
+    function M.progress()
+        return model.snapshot().daily.finds;
+    end
+
     function M.fit_width(width)
         return width;
     end

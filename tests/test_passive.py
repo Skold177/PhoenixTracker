@@ -18,10 +18,11 @@ FORBIDDEN = {
 }
 
 # The incoming packets each tab reads. A new one should be added here on purpose.
-# Fishing reads the on-screen messages (0x027, 0x036, 0x043), the skill-up message (0x029), your own
-# animation (0x037) and the end of a cast (0x052). It never reads the hidden fishing packet (0x115).
+# Fishing reads the on-screen messages (0x027, 0x036, 0x043), Keen Angler's Sense (0x02A), the skill-up
+# message (0x029), your own animation (0x037) and the end of a cast (0x052). It never reads the hidden
+# fishing packet (0x115).
 ALLOWED_PACKETS = {
-    'fishing.lua': {0x027, 0x029, 0x036, 0x037, 0x043, 0x052},
+    'fishing.lua': {0x027, 0x029, 0x02A, 0x036, 0x037, 0x043, 0x052},
     'digging.lua': {0x00A, 0x02A, 0x02F, 0x032, 0x034, 0x036, 0x057},
     'helm_model.lua': {0x00A, 0x00B, 0x01E, 0x01F, 0x020, 0x034, 0x057},
 }
@@ -52,17 +53,11 @@ class PassiveAddonTests(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertEqual(read, ALLOWED_PACKETS.get(name, set()))
 
-    def test_game_memory_is_only_read_for_the_weather_and_window_type(self):
+    def test_game_memory_is_only_read_for_the_weather(self):
         users = {name for name, text in self.sources().items() if 'ashita.memory.' in text}
-        self.assertEqual(users, {'ui.lua', 'skin.lua'})
+        self.assertEqual(users, {'ui.lua'})
         self.assertEqual(set(re.findall(r'ashita\.memory\.(\w+)', self.sources()['ui.lua'])),
                          {'find', 'read_uint32', 'read_uint8'})
-        # The Classic theme finds the game's own config getter (the lookup Ashita's config addon
-        # uses) and asks it for one setting, Window Type. Nothing else in the game is called.
-        skin = self.sources()['skin.lua']
-        self.assertEqual(set(re.findall(r'ashita\.memory\.(\w+)', skin)), {'find'})
-        self.assertEqual(re.findall(r'config_get\((\w+)\)', skin), ['WINDOW_TYPE_KEY'])
-        self.assertIn('local WINDOW_TYPE_KEY      = 18;', skin)
 
     def test_only_the_addons_own_typed_commands_are_blocked(self):
         h = Harness()

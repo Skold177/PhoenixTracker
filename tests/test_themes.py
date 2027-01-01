@@ -1,4 +1,4 @@
-"""Themes: picking one, what each fills ui.COLOR with, and Classic without the game's art."""
+"""Themes: picking one and what each fills ui.COLOR with."""
 
 import unittest
 
@@ -46,83 +46,36 @@ class ThemeTests(unittest.TestCase):
         self.render()
         self.assertColor('royal', hex_color('c55151'))
 
-    def test_neutral_and_classic_have_no_red_buttons_on_a_red_background(self):
-        for command in ('/ptrack theme neutral', '/ptrack theme classic 1'):
-            with self.subTest(command=command):
-                self.command(command)
-                self.render()
-                for name in ('abyss', 'royal'):
-                    r, g, b = self.color(name)
-                    self.assertLessEqual(r, max(g, b) + 0.02, f'{name} is red in {command}')
+    def test_neutral_has_no_red_buttons_on_a_red_background(self):
+        self.command('/ptrack theme neutral')
+        for name in ('abyss', 'royal'):
+            r, g, b = self.color(name)
+            self.assertLessEqual(r, max(g, b) + 0.02, f'{name} is red')
 
-    def test_classic_takes_its_colours_from_the_pinned_window_type(self):
-        self.command('/ptrack theme classic 6')
-        self.render()
-        self.assertEqual(self.h.settings.theme, 'classic')
-        self.assertEqual(self.h.settings.window_type, 5)
-        self.assertColor('abyss', [c * 0.62 for c in hex_color('001948')])
-        self.command('/ptrack theme classic 8')
-        self.render()
-        self.assertColor('abyss', [c * 0.62 for c in hex_color('1c353f')])
-
-    def test_classic_game_follows_the_in_game_setting_again(self):
-        self.command('/ptrack theme classic 3')
-        self.command('/ptrack theme classic game')
-        self.assertEqual(self.h.settings.window_type, -1)
-        self.assertIn('Theme set to Classic, following your in-game Window Type.', self.h.messages)
-
-    def test_bad_window_types_are_refused(self):
-        for pick in ('0', '9', '2.5', 'nan', 'blue'):
-            with self.subTest(pick=pick):
-                self.command('/ptrack theme classic ' + pick)
-                self.assertEqual(self.h.settings.theme, 'phoenix')
-                self.assertEqual(self.h.settings.window_type, -1)
-        self.assertIn('Usage: /ptrack theme classic <1-8 | game>', self.h.messages)
-
-    def test_theme_names_match_by_label_and_ignore_case(self):
+    def test_theme_names_ignore_case(self):
         self.command('/ptrack theme NEUTRAL')
         self.assertEqual(self.h.settings.theme, 'neutral')
         self.command('/pdig theme Classic')
         self.assertEqual(self.h.settings.theme, 'classic')
 
-    def test_no_name_lists_the_themes_and_changes_nothing(self):
-        self.command('/ptrack theme')
-        self.command('/ptrack theme sparkly')
-        self.assertEqual(self.h.settings.theme, 'phoenix')
-        self.assertIn('Themes: Phoenix, Classic, Neutral. Current: Phoenix.', self.h.messages)
-
-    def test_an_unknown_saved_theme_falls_back_to_phoenix(self):
-        self.h.settings.theme = 'removed-theme'
-        self.render()
-        self.assertColor('royal', hex_color('c55151'))
-
     def test_every_tab_draws_under_every_theme(self):
-        # The test client has no Direct3D, so Classic draws with its flat colours as it would
-        # when the game's art can't be read.
-        for theme in ('phoenix', 'classic', 'neutral'):
-            for tab in ('fish', 'dig', 'harvest', 'log', 'mine', 'excavate'):
-                with self.subTest(theme=theme, tab=tab):
-                    self.h.settings.theme = theme
-                    self.h.settings.tab = tab
-                    self.render()
+        # The test client has no game files, so the game window themes draw their plain background.
+        for theme in self.ui.THEME_ORDER.values():
+            self.command('/ptrack theme ' + theme)
+            for font in self.ui.FONTS.values():
+                self.command('/ptrack font ' + font)
+                for tab in ('fish', 'dig', 'harvest', 'log', 'mine', 'excavate'):
+                    with self.subTest(theme=theme, font=font, tab=tab):
+                        self.h.settings.tab = tab
+                        self.render()
 
     def drawn(self):
         return list(self.h.lua.globals().drawn_text.values())
 
-    def test_classic_draws_game_style_text_and_the_others_do_not(self):
-        self.h.settings.tab = 'dig'
-        for theme, outlined in (('phoenix', False), ('neutral', False), ('classic', True)):
-            with self.subTest(theme=theme):
-                self.h.lua.execute('drawn_text = {}')
-                self.h.settings.theme = theme
-                self.render()
-                # Each outlined line is drawn ten times: eight outline copies and two for the stroke.
-                self.assertEqual(self.drawn().count('DAILY FINDS'), 10 if outlined else 0)
-                self.assertEqual(self.drawn().count('Session'), 10 if outlined else 0)
-
-    def test_classic_still_draws_text_outside_plain_ascii_the_normal_way(self):
+    def test_outlined_font_still_draws_text_outside_plain_ascii_the_normal_way(self):
         ui = self.h.load('ui')
-        self.command('/ptrack theme classic 1')
+        self.command('/ptrack theme classic')
+        self.command('/ptrack font outline')
         self.render()
         self.h.lua.execute('drawn_text = {}')
         ui.text(ui.COLOR.text, 'Nameの')

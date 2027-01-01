@@ -12,7 +12,7 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 
 - **Daily count:** catches out of 200 with a progress bar, how many you have left, and a countdown to the reset.
 - **Rod and bait:** what you have equipped, with the bait left in the stack and across your inventory and wardrobes.
-- **On the line:** when something bites, lists what it could be and the odds of each, based on where you are standing, your rod, your bait and your fishing skill. It never reads the server's hidden fishing packets, so it only knows what you can see yourself.
+- **On the line:** when something bites, lists what it could be and the odds of each, based on where you are standing, your rod, your bait and your fishing skill. It never reads the server's hidden fishing packets, so it only knows what you can see yourself. When Keen Angler's Sense tells you which fish it is, the popup shows that fish.
 - **Session stats:** casts, bites, catches, empty casts, cancellations, hit rate, catches per hour, time left to reach 200, your fishing skill and how much you've gained this session, and how long you've been fishing (see Active time below).
 - **Today's catch:** everything you've landed today and how many of each.
 - **Vibrate on hook:** optional controller rumble when something bites, with separate toggles for small fish, big fish, items and monsters, plus an optional buzz when nothing is caught.
@@ -25,6 +25,7 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 - **Session stats:** greens used, greens still needed to reach 100, digs that found nothing, hit rate, finds per hour, time left to reach 100, the hit rate to expect at your rank, digs wasted by digging too close to your last spot, and how long you've been digging.
 - **Wing skill:** your level and rank, experience gained this session, a bar toward your next level, and roughly how many finds and digs it will take to get there.
 - **Possible finds:** everything that can be dug up where you are, with the odds and experience of each at your rank.
+- **Burrow and Bore:** tick the ones your chocobo knows, and Possible Finds adds what each one digs up in your zone and works out the odds with them.
 - **Today's dig:** everything you've dug up today and how many of each, plus anything thrown away because your bags were full.
 
 ### Harvesting, Logging, Mining and Excavation
@@ -38,8 +39,9 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 ### Window
 
 - **Tabs:** Fishing and Digging are on the first row, with Harvesting, Logging, Mining and Excavation on the second. Click one to switch. By default the window switches for you to whatever you're doing.
-- **Settings:** the cog at the top right opens scale and opacity sliders, Lock, Reset Position, Reset Session, the automatic tab switch and the theme. All six tabs share the same window, colours and settings.
-- **Themes:** Phoenix (dark red), Classic (the game's own window art, following your in-game Window Type) and Neutral (dark grey and blue). See [Themes](#themes).
+- **Settings:** the cog at the top right opens scale and opacity sliders, the theme, the font, Lock, Reset Position, Reset Session, the automatic tab switch and Compact Mode. All six tabs share the same window, colours and settings.
+- **Compact Mode:** shrinks the window to the open tab's name and today's count, like `137 / 200` for fishing or `45 / 100` for digging. The gathering tabs have no daily limit, so they show `12 finds`. The cog stays beside the count, and the On the Line popup still appears when something bites. Turn it off from the cog, the right-click menu or `/ptrack compact`.
+- **Themes:** the Phoenix site colours, a dark grey Neutral, or one of the game's own window styles. See [Themes](#themes).
 
 ## Installing
 
@@ -65,15 +67,16 @@ If you used Phoenix Fish Track before, unload it with `/addon unload phoenixfish
 | `/ptrack show` / `/ptrack hide` | Show or hide the window |
 | `/ptrack scale <0.5-3>` | Change the window size |
 | `/ptrack auto` | Turn automatic tab switching on or off |
-| `/ptrack theme <phoenix \| classic \| neutral>` | Change the look. No name lists the themes |
-| `/ptrack theme classic <1-8 \| game>` | Pin Classic to one Window Type, or follow your in-game setting again |
-| `/ptrack font <game \| outline>` | Classic's text in the game's own font, or the normal font with an outline |
+| `/ptrack compact` | Turn Compact Mode on or off |
+| `/ptrack theme <name>` | Change the window's look: `phoenix`, `neutral`, `classic`, `lines`, `silver`, `violet`, `stone`, `gray`, `parchment` or `teal` |
+| `/ptrack font <normal \| outline \| game>` | Change the text in the game window themes |
 | `/pfish set <count>` / `/pdig set <count>` | Correct today's count |
 | `/pfish account <name>` / `/pdig account <name>` | Share one count between characters on the same account |
 | `/pfish account` / `/pdig account` | Count this character on its own again |
 | `/pfish reset` / `/pdig reset` | Clear that tab's session stats |
 | `/pfish pool` | List what can bite where you are standing |
 | `/pdig pool` | List what can be dug up here |
+| `/pdig burrow` / `/pdig bore` | Say whether your chocobo knows Burrow or Bore, on or off. Same as the checkboxes |
 | `/pdig skill <level>` | Set your wing skill level |
 | `/pdig xp reset` | Forget the wing skill experience estimate |
 | `/pharvest pool` / `/plog pool` / `/pmine pool` / `/pexcavate pool` | List what can be found here and the odds |
@@ -81,7 +84,7 @@ If you used Phoenix Fish Track before, unload it with `/addon unload phoenixfish
 | `/plog fatigue <count>` / `/pmine fatigue <count>` | Set how many rare items you've found in this zone since you zoned in |
 | `/pmine cap <item-id> <count>` | Set how many of a capped ore you've found in Mount Zhayolm since its last reset. The item ID is `646` for Adaman and `685` for Khroma |
 
-`/phoenixtracker` works in place of `/ptrack`. Click the cog at the top right of the window to open its settings: scale and opacity sliders, Lock, Reset Position (moves both windows back to their starting spots), Reset Session (for the open tab), the automatic tab switch and the theme. It works with a left click, so it's usable on a controller or Steam Deck. The same options, plus Hide, are also in the right-click menu.
+`/phoenixtracker` works in place of `/ptrack`. Click the cog at the top right of the window to open its settings: scale and opacity sliders, the theme, the font, Lock, Reset Position (moves both windows back to their starting spots), Reset Session (for the open tab), the automatic tab switch and Compact Mode. It works with a left click, so it's usable on a controller or Steam Deck. The same options, plus Hide, are also in the right-click menu. In Compact Mode the cog sits beside the count.
 
 ## How catches are counted
 
@@ -113,11 +116,13 @@ Phoenix decides whether your rod breaks or your line snaps the moment the fish b
 | Terrible Feeling | Bad Catch - Could Break | Bad Catch - Could Break |
 | Epic-catch message | Epic Catch - Unknown | Epic Catch - Unknown |
 
+Keen Angler's Sense only replaces a Good Feeling, and it names the fish, so the popup shows that fish in place of the list.
+
 The epic-catch message shows on a near-record large fish in place of the feeling, even a Terrible one, so it can't tell you whether your rod is safe. If the hook type is switched off under "On Hook Display" in the main window, the bar shows **Bad Catch - Not Wanted** straight away.
 
 "Warn on" under "On Hook Display" chooses how careful the bar is. Pick one: **Rod Breaks** (the default) only warns when your rod could break. **Rod + Line Breaks** also warns when your line could snap, which loses the catch and your bait but not the rod.
 
-The popup closes when the catch is landed or lost, when you give up, or when fishing is interrupted, and you can drag it wherever you like. It works this out the same way the Phoenix server picks a catch, using only what you can see yourself: your zone and position, your rod and bait, your body armour, your fishing skill, the moon phase, and the hook message. It never reads the hidden fishing packets the server sends, so it can't tell you exactly which fish is on the line.
+The popup closes when the catch is landed or lost, when you give up, or when fishing is interrupted, and you can drag it wherever you like. It works this out the same way the Phoenix server picks a catch, using only what you can see yourself: your zone and position, your rod and bait, your body armour, your fishing skill, the moon phase, and the hook message. It never reads the hidden fishing packets the server sends, so it can't tell you exactly which fish is on the line unless Keen Angler's Sense names it.
 
 Each row shows the name, the skill the catch needs and its odds. Legendary fish are shown in gold.
 
@@ -190,6 +195,19 @@ When you do find something, the item is picked from your zone's table. Each item
 
 The odds follow your rank, not your exact level, so they only change every 10 levels. They are the odds of each item once a dig finds something, not per dig. For the chance per dig, multiply by the Expected rate.
 
+### Burrow and Bore
+
+A chocobo you raised can know Burrow, Bore or both. They don't change how often you find something. When a dig does find something, each one has a 30% chance to swap the zone's usual item for one from its own list for that zone:
+
+| Your chocobo knows | Zone's own table | Burrow | Bore |
+|---|---|---|---|
+| Neither | 100% | | |
+| Burrow | 70% | 30% | |
+| Bore | 70% | | 30% |
+| Both | 49% | 25.5% | 25.5% |
+
+The game doesn't tell the addon what your chocobo knows, so tick **Burrow** and **Bore** yourself at the top of the Digging tab. Untick them when you ride a rental, which never has either. Possible Finds then shows a group for each one. The odds are for all your finds together, so if an item is in two groups, add them up. These finds count toward the 100 a day and give experience like any other.
+
 You also have to wait before you can dig again. After zoning it's 60 seconds at Amateur, 5 seconds less for each rank down to 10. Between digs it's 15 seconds at Amateur, 10 at Recruit, 5 at Initiate and 3 from Novice up. The window counts this down next to your greens.
 
 The dig data comes from the [Phoenix server code](https://github.com/phoenixffxi/Phoenix), which replaces the standard digging rules with its own in `modules/phoenix/lua/globals/hobbies/chocobo_digging/`. When Phoenix changes its digging, the data is updated in a new release. `digdata.lua` holds:
@@ -203,6 +221,8 @@ The dig data comes from the [Phoenix server code](https://github.com/phoenixffxi
 | `crystal_by_weather`, `cluster_by_weather`, `ore_by_day` | Which crystal, cluster or ore each weather or day gives |
 | `ore_zones` | The zones where elemental ores can be dug up |
 | `night_only` | The seeds that only turn up at night |
+| `ability_chance` | The chance for Burrow or Bore to pick the item |
+| `abilities` | What Burrow and Bore dig up in each zone, with each item's rank and weight at each rank |
 | `zones` | Each zone's name, its dig message IDs, and its items with their rank and weight at each rank |
 
 ## Wing skill
@@ -215,12 +235,13 @@ Wing skill is hidden on Phoenix. The server blanks it in the skill list it sends
 
 The level is saved for each character, so you only need to do this once. Until it's known, the Wing Skill section says so in red and Possible Finds shows Amateur odds.
 
-Phoenix doesn't use tenths of a skill point for digging. Wing skill goes up one whole level at a time, from experience you can't see. Every find gives experience for that item's rank in the zone's table, from 30 for common items to 100 for the rarest, and each level needs a set amount, from 155 for level 1 up to 52,200 for level 100. Possible Finds shows the experience for each item.
+Phoenix doesn't use tenths of a skill point for digging. Wing skill goes up one whole level at a time, from experience you can't see. Every find gives experience for that item's rank in the table it came from, from 30 for common items to 100 for the rarest, and each level needs a set amount, from 155 for level 1 up to 52,200 for level 100. Possible Finds shows the experience for each item.
 
 The addon knows how much experience each find gives, but not how much you had when you set your skill. So the experience bar starts out as a rough range and gets more accurate the more you dig:
 
 - When you first set your skill, the bar could be anywhere in the level. The solid part is the least you could have and the faint part is how much more you might have. Each find moves the solid part up, so the range narrows as you dig.
 - When you level up, the addon learns where you are. The range shrinks to less than the find that levelled you, so from then on the bar is right to within a single find.
+- A few items give different experience from Burrow or Bore than from the zone's own table. The addon can't tell which one a find came from, so with that ability ticked those finds widen the range a little until your next level-up.
 
 So don't worry if the bar looks vague at first. Keep digging and it sharpens up on its own, and after your first level-up it stays accurate.
 
@@ -260,19 +281,22 @@ Pick a theme under the cog, from the right-click menu, or with `/ptrack theme`. 
 
 | Theme | Look |
 |---|---|
-| Phoenix | Dark red and ember, after phoenix-xi.com. The starting theme. |
-| Classic | The game's own window art, the same frame and background as your in-game menus. |
-| Neutral | Dark grey with blue buttons. |
+| Phoenix | Dark red and ember, after phoenix-xi.com. The starting theme |
+| Neutral | Dark grey with blue buttons |
+| Classic | The game's blue and gold menus, Window Type 6 |
+| Lines, Silver, Violet, Stone, Gray, Parchment, Teal | The game's other window styles, Window Types 1 to 5, 7 and 8 |
 
-Classic follows Config > Windows > Shared > Window Type in the game's menu, and changes within a second when you change it. To keep one look whatever the game is set to, pick a type under Window type in the settings, or use `/ptrack theme classic <1-8>`. Game goes back to following the game.
+Classic and the other game window themes use the window art from your own game files (`ROM/0/14.DAT` to `21.DAT`). Nothing from the game ships with the addon. If a file can't be read, the addon says so once in chat and uses a plain background.
 
-Classic also draws its text in the game's own font, read from your install (`ROM/119/51.DAT`, or the other region's copy if that one isn't there): the same letters and spacing as the game's chat, with a dark edge all the way round each letter so it reads over the window art. The large daily count uses the game's italic digits from the same file. These are bitmap fonts, so they're only used at their own size, when the window's scale is 1. At any other scale, Classic uses the normal font with a dark outline instead, as it also does for text outside plain English letters and symbols, such as Japanese names. `/ptrack font outline` uses the outlined normal font everywhere, and `/ptrack font game` goes back. No font is loaded into Ashita: the letters are drawn as pictures.
+Those themes can also change their text, under **Font** in the settings or with `/ptrack font`:
 
-To change the normal font itself, set it in Ashita's boot configuration under `[ashita.imgui.fonts]`, which changes it for Ashita and every ImGui addon.
+| Font | Look |
+|---|---|
+| Normal | The same font as every other ImGui window. The starting font |
+| Outlined | The normal font with a dark outline, which is easier to read over the window art |
+| Game | The game's own chat font, with its large italic digits for the daily count |
 
-The art is read from your own game install (`ROM/0/14.DAT` to `21.DAT`, one file for each Window Type). Nothing from the game ships with the addon. If those files can't be found, Classic says so once in chat and uses plain colours that match the Window Type instead.
-
-To read the Window Type, Classic asks the game's own config for that one setting, the same way Ashita's config addon does. It doesn't read or change anything else.
+The game's font is read from your game files too (`ROM/119/51.DAT`, or another region's copy if that one isn't there). It's a picture font that only looks right at its own size, so it's used when the window's scale is 1. At any other scale, and for text outside plain English letters and symbols, you get the outlined font instead.
 
 ## Files
 
@@ -280,8 +304,8 @@ To read the Window Type, Classic asks the game's own config for that one setting
 |---|---|
 | `phoenixtracker.lua` | The window, header, tabs, settings panel and commands |
 | `ui.lua` | The themes, colours and drawing helpers every tab shares |
-| `skin.lua` | Reads the game's window art and font for the Classic theme, and draws the art |
-| `datfile.lua` | Pulls textures and the font's letter widths out of the game's DAT files |
+| `art.lua` | Loads the game's window art for the themes that use it |
+| `gamefont.lua` | Reads the game's own font for those themes |
 | `fishing.lua` | The Fishing tab |
 | `fishdata.lua`, `catchpool.lua`, `offsets.lua`, `rumble.lua` | Fishing data and helpers |
 | `digging.lua` | The Digging tab |
@@ -294,13 +318,12 @@ Today's counts are saved in Ashita's `config/addons/phoenixtracker` folder, in `
 
 ### Adding a tab
 
-Each tab is a module that returns a table with `key`, `label`, `defaults` and the functions `init`, `ready`, `day`, `account`, `fit_width`, `draw`, `render_popups`, `reset_session`, `reset_positions`, `reload`, `help`, `command`, `packet_in`, `present` and `unload`. Add it to `TAB_ROWS`, `COMMANDS` and `TAB_WORDS` in `phoenixtracker.lua`. Use `COLOR` and the helpers in `ui.lua` so it matches the rest of the window and follows the theme. Read colours from `COLOR` when you draw rather than copying them, since a theme change refills it.
+Each tab is a module that returns a table with `key`, `label`, `defaults` and the functions `init`, `ready`, `day`, `account`, `progress`, `fit_width`, `draw`, `render_popups`, `reset_session`, `reset_positions`, `reload`, `help`, `command`, `packet_in`, `present` and `unload`. Add it to `TAB_ROWS`, `COMMANDS` and `TAB_WORDS` in `phoenixtracker.lua`. Use `COLOR` and the helpers in `ui.lua` so it matches the rest of the window and follows the theme. Read colours from `COLOR` when you draw rather than copying them, since a theme change refills it.
 
 ## Credits
 
 - **Skold** made Phoenix Fish Track, which became the Fishing tab, and the Harvesting, Logging, Mining and Excavation tabs.
-- **Grimwald** made the Digging tab and turned the addon into Phoenix Tracker, with a tab for each activity.
-- **Frankie** worked out how to read and draw the game's window art in [craftbook](https://github.com/Frankie-hz/craftbook), which the Classic theme's `skin.lua` is adapted from, along with its colours for each Window Type.
-- **Reverie** suggested building the font from the game files, and came up with drawing text in the game's style without loading a font into ImGui, in phoenixchat. Classic's text is built on both.
+- **Grimwald** made the Digging tab and turned the addon into Phoenix Tracker, with a tab for each activity. They also added the Neutral theme, the Outlined and Game fonts, and active time.
+- **Reverie** suggested building the font from the game files, and came up with drawing text in the game's style without loading a font into ImGui, in phoenixchat. The Outlined and Game fonts are built on both.
 - **Slowed** made the On the Line panel that lists what could be on your line, and the On Hook Display choices that show whether to reel in.
-- **Derp** tested the themes in game and found the HELM window resizing on every gather and Classic's font flickering when targeting.
+- **Derp** tested in game and found the gathering tabs' window resizing on every gather and the game font flickering when targeting.

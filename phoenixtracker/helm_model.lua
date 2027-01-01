@@ -120,8 +120,10 @@ function M.new(type_id)
         if (daily.day ~= ui.jst_day()) then
             daily = counters(ui.jst_day());
             save();
-            -- A new day is a new session, as in the other tabs.
+            -- A new day is a new session, as in the other tabs. Finds still waiting for their item
+            -- move into it, and so do their attempts.
             session = counters();
+            session.attempts = #pending;
         end
     end
 

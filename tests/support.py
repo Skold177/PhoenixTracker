@@ -38,12 +38,16 @@ class Harness:
         self.text = []
         self.headers = []
         self.buttons = []
+        self.combo_items = []
+        self.checkboxes = []
         self.settings_saves = 0
         self.activities = []
         self.lua.globals()._capture_message = self.messages.append
         self.lua.globals()._capture_text = self.text.append
         self.lua.globals()._capture_header = self.headers.append
         self.lua.globals()._capture_button = lambda label, width: self.buttons.append((label, width))
+        self.lua.globals()._capture_combo = lambda label, on: self.combo_items.append((label, on))
+        self.lua.globals()._capture_checkbox = lambda label, on: self.checkboxes.append((label, on))
         self.lua.globals()._capture_cell = lambda label, value, *_: self.cells.append((label, value))
         self.lua.globals()._read_data = self._read_data
         self.lua.globals()._write_data = self._write_data
@@ -231,10 +235,12 @@ local memory = {
 AshitaCore = {
     GetMemoryManager = function() return memory end,
     GetInstallPath = function() return 'TEST_ASHITA' end,
-    GetResourceManager = function() return { GetItemById = function(_, id)
-        return { Name = { 'Item ' .. id } }
-    end } end,
+    GetResourceManager = function() return {
+        GetItemById = function(_, id) return { Name = { 'Item ' .. id } } end,
+        GetFilePath = function() return nil end,
+    } end,
 }
+print = function(message) _capture_message(tostring(message)) end
 addon = { name = 'phoenixtracker' }
 event_callbacks = {}
 ashita = { events = { register = function(event, name, callback)
@@ -262,6 +268,7 @@ local imgui = setmetatable({
     CollapsingHeader = function(label) _capture_header(label); return true end,
     CalcTextSize = function(text) return #text * 7 * font_sizes[#font_sizes] / 16 end,
     GetFontSize = function() return font_sizes[#font_sizes] end,
+    GetFrameHeight = function() return font_sizes[#font_sizes] + 6 end,
     PushFont = function(_, size) font_sizes[#font_sizes + 1] = size or font_sizes[#font_sizes] end,
     PopFont = function() if #font_sizes > 1 then font_sizes[#font_sizes] = nil end end,
     GetFont = function() return {} end,
@@ -272,12 +279,13 @@ local imgui = setmetatable({
     GetItemRectMax = function() return 100, 20 end,
     GetWindowPos = function() return 60, 300 end,
     GetWindowWidth = function() return 400 end,
+    GetWindowSize = function() return 360, 400 end,
+    GetIO = function() return { DisplaySize = { x = 1920, y = 1080 } } end,
     GetTextLineHeight = function() return 16 end,
     GetTextLineHeightWithSpacing = function() return 20 end,
     GetCursorPosY = function() return 0 end,
     GetCursorScreenPos = function() return 0, 0 end,
     GetCursorPosX = function() return 12 end,
-    GetFrameHeight = function() return 22 end,
     GetStyle = function() return { FramePadding = { x = 4, y = 3 } } end,
     GetWindowDrawList = function() return draw_list end,
     GetColorU32 = function() return 0 end,
@@ -287,11 +295,29 @@ local imgui = setmetatable({
         _capture_button(label, size and size[1])
         return false
     end,
-    Checkbox = function() return false end,
+    -- state.click names the checkbox or dropdown entry the player clicks.
+    Checkbox = function(label, value)
+        _capture_checkbox(label, value[1])
+        if state.click ~= label then return false end
+        value[1] = not value[1]
+        return true
+    end,
+    BeginCombo = function() return true end,
+    Selectable = function(label, on)
+        _capture_combo(label, on)
+        return state.click == label
+    end,
 }, { __index = function() return noop end })
 package.preload.common = function() return {} end
 package.preload.imgui = function() return imgui end
-package.preload.chat = function() return {} end
+package.preload.chat = function()
+    local header = { append = function(_, text) return text end }
+    return {
+        header = function() return header end,
+        message = function(text) return text end,
+        warning = function(text) return text end,
+    }
+end
 package.preload.settings = function()
     -- Like Ashita's library, this knows the logged-in character. start_main and settings_update
     -- set a name of their own, as a login or logout would.

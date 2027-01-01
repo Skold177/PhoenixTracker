@@ -1,111 +1,29 @@
--- Reads textures out of the game's DAT files, held in memory as a string. Pure Lua: it touches no
--- files, no game and no graphics, so it can be tested on its own. skin.lua reads the files and
--- turns these into textures.
---
--- A DAT is a list of chunks, each with a 16-byte header. A texture chunk holds a flag byte, a 16
--- character name, a bitmap header, the format tag ("DXT1" to "DXT5", stored backwards) and the raw
--- DXT blocks. The layout was worked out for craftbook by Frankie-hz (GPLv3).
-local datfile = {};
+-- The game's own font, for the game window themes: the letters it uses for chat and its large italic
+-- digits, read from the player's own install. Nothing from the game ships with the addon.
+require('common');
 
-local CHUNK_HEADER  = 16;
-local TEXTURE_CHUNK = 0x20;
-local DXT_TEXTURE   = 0xA1;
-local NAME_FIRST    = 10;
-local NAME_LAST     = 17;
-local INFO_OFFSET   = 17;
-local FORMAT_EXTRA  = 12;
+local art  = require('art');
+local chat = require('chat');
 
-local DDS_HEADER_SIZE = 124;
-local DDS_FLAGS       = 0x81007;
-local DDS_PIXELFORMAT = 32;
-local DDS_FOURCC      = 0x4;
-local DDS_TEXTURE     = 0x1000;
+local gamefont = {};
 
-function datfile.u32(data, offset)
-    local a, b, c, d = data:byte(offset + 1, offset + 4);
-    return a + b * 256 + c * 65536 + d * 16777216;
-end
-
-local u32 = datfile.u32;
-
-local function write_u32(value)
-    return string.char(value % 256, math.floor(value / 256) % 256, math.floor(value / 65536) % 256, math.floor(value / 16777216) % 256);
-end
-
--- Wraps raw DXT blocks in a DDS header so D3DX can load them as a file.
-function datfile.as_dds(width, height, fourcc, blocks)
-    local zero = write_u32(0);
-    return table.concat({
-        'DDS ', write_u32(DDS_HEADER_SIZE), write_u32(DDS_FLAGS), write_u32(height), write_u32(width), write_u32(#blocks), zero, zero,
-        zero:rep(11),
-        write_u32(DDS_PIXELFORMAT), write_u32(DDS_FOURCC), fourcc, zero:rep(5),
-        write_u32(DDS_TEXTURE), zero:rep(4),
-        blocks,
-    });
-end
-
--- One texture chunk's body as { name, width, height, fourcc, blocks }, or nil if it isn't a DXT texture.
-local function read_texture(body)
-    if (#body < INFO_OFFSET + 12 or body:byte(1) ~= DXT_TEXTURE) then
-        return nil;
-    end
-
-    local name   = body:sub(NAME_FIRST, NAME_LAST):gsub('%s+$', '');
-    local width  = u32(body, INFO_OFFSET + 4);
-    local height = u32(body, INFO_OFFSET + 8);
-    local format = INFO_OFFSET + u32(body, INFO_OFFSET);
-    local fourcc = body:sub(format + 1, format + 4):reverse();
-    if (fourcc:match('^DXT[1-5]$') == nil) then
-        return nil;
-    end
-
-    local block_size = (fourcc == 'DXT1') and 8 or 16;
-    local length     = math.ceil(width / 4) * math.ceil(height / 4) * block_size;
-    local blocks     = body:sub(format + FORMAT_EXTRA + 1, format + FORMAT_EXTRA + length);
-    if (#blocks ~= length) then
-        return nil;
-    end
-    return { name = name, width = width, height = height, fourcc = fourcc, blocks = blocks };
-end
-
--- Every texture in the data whose name is in wanted (a set), keyed by name. The window art files hold
--- a handful of chunks and the font file a few hundred, so max_chunks bounds the walk.
-function datfile.textures(data, wanted, max_chunks)
-    local found  = {};
-    local offset = 0;
-    for _ = 1, max_chunks or 32 do
-        if (offset + CHUNK_HEADER > #data) then
-            break;
-        end
-        local packed = u32(data, offset + 4);
-        local kind   = packed % 128;
-        local size   = (math.floor(packed / 128) % 0x80000) * 16;
-        if (size == 0) then
-            break;
-        end
-        if (kind == TEXTURE_CHUNK) then
-            local texture = read_texture(data:sub(offset + CHUNK_HEADER + 1, offset + size));
-            if (texture and (wanted == nil or wanted[texture.name])) then
-                found[texture.name] = texture;
-            end
-        end
-        offset = offset + size;
-    end
-    return found;
-end
+-- The font is in the game's main UI file. Each region's client has its own copy; 119/51 is the one the
+-- English font mods replace, so it's tried first.
+local FONT_FILES  = { '119/51', '118/111', '91/15', '0/1' };
+local WINDOW_FILE = 19;
 
 -- The game's text font ('moji') keeps one character in each 16 x 16 cell, 64 cells a row, starting
 -- at the space character. Each letter is only as wide as its drawn pixels, which this reads from
 -- the DXT3 alpha of the plain ASCII rows: { [code] = { left = first column, width = columns } }.
 -- Characters with nothing drawn (the space) are left out.
-datfile.CELL    = 16;
-datfile.PER_ROW = 64;
+gamefont.CELL    = 16;
+gamefont.PER_ROW = 64;
 
-function datfile.glyph_widths(texture, first, last)
-    if (texture.fourcc ~= 'DXT3') then
+function gamefont.glyph_widths(texture, first, last)
+    if (texture.format ~= 'DXT3') then
         return nil;
     end
-    local cell, per_row = datfile.CELL, datfile.PER_ROW;
+    local cell, per_row = gamefont.CELL, gamefont.PER_ROW;
     local blocks_wide   = math.ceil(texture.width / 4);
     local blocks        = texture.blocks;
 
@@ -144,17 +62,17 @@ end
 
 -- The game's large italic digits ('font', 256 x 256, in the same file as moji): the box of each digit
 -- in the texture, outline included. Each box holds only its own digit.
-datfile.DIGIT_TOP    = 131;
-datfile.DIGIT_BOTTOM = 154;
-datfile.DIGITS = {
+gamefont.DIGIT_TOP    = 131;
+gamefont.DIGIT_BOTTOM = 154;
+gamefont.DIGITS = {
     ['0'] = { 16, 34 }, ['1'] = { 38, 51 }, ['2'] = { 54, 73 }, ['3'] = { 75, 93 }, ['4'] = { 94, 112 },
     ['5'] = { 114, 132 }, ['6'] = { 134, 151 }, ['7'] = { 156, 172 }, ['8'] = { 173, 191 }, ['9'] = { 193, 210 },
 };
 
 -- A copy of a DXT3 texture with its alpha doubled. Some of the game's textures count 0x80 as fully
 -- opaque, so drawn as they are they come out half see-through.
-function datfile.double_alpha(texture)
-    if (texture.fourcc ~= 'DXT3') then
+function gamefont.double_alpha(texture)
+    if (texture.format ~= 'DXT3') then
         return nil;
     end
     local doubled = {};
@@ -169,7 +87,7 @@ function datfile.double_alpha(texture)
         parts[#parts + 1] = blocks:sub(offset, offset + 7):gsub('.', function (c) return doubled[c:byte()]; end);
         parts[#parts + 1] = blocks:sub(offset + 8, offset + 15);
     end
-    return { name = texture.name, width = texture.width, height = texture.height, fourcc = texture.fourcc, blocks = table.concat(parts) };
+    return { width = texture.width, height = texture.height, format = texture.format, blocks = table.concat(parts) };
 end
 
 -- A copy of a DXT3 texture with stray black pixels in its outlines made the outline's grey. The
@@ -180,8 +98,8 @@ local function red(colour)
     return math.floor(bit.rshift(colour, 11) % 32 * 255 / 31);
 end
 
-function datfile.even_outline(texture)
-    if (texture.fourcc ~= 'DXT3') then
+function gamefont.even_outline(texture)
+    if (texture.format ~= 'DXT3') then
         return nil;
     end
     local blocks = texture.blocks;
@@ -216,7 +134,66 @@ function datfile.even_outline(texture)
         end
         parts[#parts + 1] = block;
     end
-    return { name = texture.name, width = texture.width, height = texture.height, fourcc = texture.fourcc, blocks = table.concat(parts) };
+    return { width = texture.width, height = texture.height, format = texture.format, blocks = table.concat(parts) };
 end
 
-return datfile;
+-----------------------------------
+-- Loading
+-----------------------------------
+-- The game's folder, taken from where Ashita says ROM/0/19.DAT is.
+local function game_folder()
+    local path = AshitaCore:GetResourceManager():GetFilePath(WINDOW_FILE);
+    return path and path:match('^(.*)[\\/][Rr][Oo][Mm][\\/]0[\\/]19%.[Dd][Aa][Tt]$');
+end
+
+-- The large digits, or nil when this install's file doesn't have them where expected. The daily count
+-- then uses the normal font.
+local function load_numbers(data)
+    local sheet = art.image(data, 'font');
+    if (not sheet or sheet.format ~= 'DXT3' or sheet.width ~= 256 or sheet.height ~= 256) then
+        return nil;
+    end
+    local id = art.texture(gamefont.double_alpha(gamefont.even_outline(sheet)));
+    return id and { id = id, width = sheet.width, height = sheet.height, top = gamefont.DIGIT_TOP, bottom = gamefont.DIGIT_BOTTOM, digits = gamefont.DIGITS };
+end
+
+local function load()
+    local folder = game_folder();
+    if (not folder) then
+        return nil, 'the game folder was not found';
+    end
+    for _, name in ipairs(FONT_FILES) do
+        local handle = io.open(('%s/ROM/%s.DAT'):fmt(folder, name), 'rb');
+        if (handle) then
+            local data = handle:read('*a');
+            handle:close();
+            local letters = art.image(data, 'moji');
+            local glyphs  = letters and gamefont.glyph_widths(letters);
+            if (glyphs) then
+                local id = art.texture(letters);
+                if (not id) then
+                    return nil, 'Direct3D could not load the game font';
+                end
+                return { id = id, width = letters.width, height = letters.height, glyphs = glyphs, numbers = load_numbers(data) };
+            end
+        end
+    end
+    return nil, 'the game font was not found';
+end
+
+local font = nil;
+
+-- { id, width, height, glyphs, numbers }, where glyphs[code] = { left, width } in the letter's 16 x 16
+-- cell, or nil if it can't be used, which is said once in chat. Read the first time it's asked for.
+function gamefont.get()
+    if (font == nil) then
+        local ok, loaded, reason = pcall(load);
+        font = ok and loaded or false;
+        if (not font) then
+            print(chat.header(addon.name):append(chat.warning(('Game font: %s, using the normal font with an outline.'):fmt(ok and reason or tostring(loaded)))));
+        end
+    end
+    return font or nil;
+end
+
+return gamefont;

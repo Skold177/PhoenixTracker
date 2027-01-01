@@ -402,7 +402,7 @@ local function tick()
     end
 end
 
-local function fishing_message(data)
+local function fishing_message(data, offset)
     if (u32(data, 0x04) ~= party():GetMemberServerId(0)) then
         return nil;
     end
@@ -410,7 +410,7 @@ local function fishing_message(data)
     if (not base) then
         return nil;
     end
-    return (u16(data, 0x0A) % 0x8000) - base;
+    return (u16(data, offset) % 0x8000) - base;
 end
 
 -- A result message settles a cast. Animation changes can arrive first, so a silent ending is
@@ -593,11 +593,18 @@ local function draw_hook(width, scale)
         imgui.PushStyleColor(ImGuiCol_Button, color);
         imgui.PushStyleColor(ImGuiCol_ButtonHovered, color);
         imgui.PushStyleColor(ImGuiCol_ButtonActive, color);
-        -- Dark text on the banner, except under Classic, where it's the game's white outlined text.
+        -- Dark text on the banner, except with an outlined font, where it's white like the game's.
         ui.button(label, 'pf_verdict', { width, imgui.GetTextLineHeight() + 6 * scale }, COLOR.abyss, COLOR.text);
         imgui.PopStyleColor(3);
     end
     imgui.Spacing();
+
+    if (hook.fish) then
+        ui.text(COLOR.muted, 'Keen Angler\'s Sense:');
+        imgui.SameLine();
+        ui.text(COLOR.text, item_name(hook.fish));
+        return;
+    end
 
     local rows = hook.pool[hook.message];
     if (#rows == 0) then
@@ -850,8 +857,8 @@ local function render_hook(scale, width)
     local flags = bit.bor(ui.window_flags(ctx.settings.locked), ImGuiWindowFlags_NoTitleBar, ImGuiWindowFlags_NoFocusOnAppearing);
     if (imgui.Begin('On the Line##phoenixfishtrack_hook', true, flags)) then
         ui.window_begun();
-        ui.draw_skin(false, ctx.settings.alpha);
         imgui.PushFont(imgui.GetFont(), imgui.GetFontSize() * scale);
+        ui.decorate(scale);
         draw_hook(width, scale);
         remember_position('hook_x', 'hook_y');
         imgui.PopFont();
@@ -910,6 +917,10 @@ end
 
 function M.account()
     return ctx.settings.account;
+end
+
+function M.progress()
+    return pf.daily.points, DAILY_LIMIT;
 end
 
 -- Wide enough that every vibrate toggle shows its whole label at the current font.
@@ -1004,11 +1015,18 @@ function M.packet_in(e)
         record_skill(e.data);
         return;
     end
+    if (e.id == 0x02A) then
+        if (pf.hook and fishing_message(e.data, 0x1A) == MSG.KEEN_SENSE) then
+            pf.hook.feeling = MSG.KEEN_SENSE;
+            pf.hook.fish    = u32(e.data, 0x08);
+        end
+        return;
+    end
     if (e.id ~= 0x027 and e.id ~= 0x036 and e.id ~= 0x043) then
         return;
     end
 
-    local message = fishing_message(e.data);
+    local message = fishing_message(e.data, 0x0A);
     if (not message) then
         return;
     end

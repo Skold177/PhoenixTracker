@@ -38,6 +38,14 @@ local M = T{ key = 'dig', label = 'Digging' };
 -- Settings this tab adds to PhoenixTracker's.
 M.defaults = T{
     dig_account = '',
+    dig_burrow  = false,
+    dig_bore    = false,
+};
+
+-- The game never says what your chocobo knows, so each one is a checkbox.
+local ABILITIES = T{
+    T{ key = 'burrow', label = 'Burrow', setting = 'dig_burrow' },
+    T{ key = 'bore',   label = 'Bore',   setting = 'dig_bore' },
 };
 
 local COLOR               = ui.COLOR;
@@ -183,7 +191,25 @@ end
 -----------------------------------
 -- Dig table
 -----------------------------------
--- Everything Phoenix can pick from on a successful dig here, with its odds. Mirrors handleItemRoll in
+local function add_row(group, id, item_rank, weight)
+    if (weight > 0) then
+        group.rows:append(T{ id = id, rank = item_rank, weight = weight, night = digdata.night_only[id] });
+        group.total = group.total + weight;
+    end
+end
+
+local function new_group(label, rows, rank, night)
+    local group = T{ label = label, rows = T{}, total = 0, share = 1 };
+    for _, row in ipairs(rows) do
+        if (night or not digdata.night_only[row[1]]) then
+            add_row(group, row[1], row[2], row[3 + rank]);
+        end
+    end
+    return group;
+end
+
+-- Everything Phoenix can pick from on a successful dig here, with its odds: the zone's own table, then
+-- one group for each ability your chocobo has. Mirrors handleItemRoll and handleAbilityRoll in
 -- modules/phoenix/lua/globals/hobbies/chocobo_digging/pxi_digging_logic.lua.
 local function find_pool(rank)
     local zone = dig_zone();
@@ -192,67 +218,99 @@ local function find_pool(rank)
     end
 
     local night = is_night();
-    local rows  = T{};
-    local total = 0;
-    for _, row in ipairs(zone.rows) do
-        local weight = row[3 + rank];
-        if (weight > 0 and (night or not digdata.night_only[row[1]])) then
-            rows:append(T{ id = row[1], rank = row[2], weight = weight, night = digdata.night_only[row[1]] });
-            total = total + weight;
+    local own   = new_group('Regular', zone.rows, rank, night);
+    if (pd.weather) then
+        local crystal = digdata.crystal_by_weather[pd.weather];
+        if (crystal) then
+            add_row(own, crystal, 0, digdata.crystal_weight[rank]);
+        end
+        local cluster = digdata.cluster_by_weather[pd.weather];
+        if (cluster) then
+            add_row(own, cluster, 0, digdata.cluster_weight[rank]);
         end
     end
 
-    if (pd.weather) then
-        local crystal = digdata.crystal_by_weather[pd.weather];
-        if (crystal and digdata.crystal_weight[rank] > 0) then
-            rows:append(T{ id = crystal, rank = 0, weight = digdata.crystal_weight[rank] });
-            total = total + digdata.crystal_weight[rank];
+    local groups = T{ own };
+    for _, ability in ipairs(ABILITIES) do
+        local rows = ctx.settings[ability.setting] and digdata.abilities[ability.key][zone_id()];
+        if (rows) then
+            local group = new_group(ability.label, rows, rank, night);
+            if (group.total > 0) then
+                groups:append(group);
+            end
         end
-        local cluster = digdata.cluster_by_weather[pd.weather];
-        if (cluster and digdata.cluster_weight[rank] > 0) then
-            rows:append(T{ id = cluster, rank = 0, weight = digdata.cluster_weight[rank] });
-            total = total + digdata.cluster_weight[rank];
-        end
+    end
+
+    -- The abilities roll one after the other in a random order, so they share what they take evenly.
+    local abilities = #groups - 1;
+    own.share = (1 - digdata.ability_chance / 100) ^ abilities;
+    for index = 2, #groups do
+        groups[index].share = (1 - own.share) / abilities;
     end
 
     local avg_xp = 0;
-    for _, row in ipairs(rows) do
-        row.odds = row.weight * 100 / total;
-        row.xp   = digdata.xp_per_rank[row.rank];
-        avg_xp   = avg_xp + row.xp * row.weight / total;
-    end
-    table.sort(rows, function (a, b)
-        if (a.weight == b.weight) then
-            return a.id < b.id;
+    for _, group in ipairs(groups) do
+        for _, row in ipairs(group.rows) do
+            row.odds = group.share * row.weight * 100 / group.total;
+            row.xp   = digdata.xp_per_rank[row.rank];
+            avg_xp   = avg_xp + row.xp * row.odds / 100;
         end
-        return a.weight > b.weight;
-    end);
+        table.sort(group.rows, function (a, b)
+            if (a.weight == b.weight) then
+                return a.id < b.id;
+            end
+            return a.weight > b.weight;
+        end);
+    end
 
     return T{
-        rows       = rows,
+        groups     = groups,
         avg_xp     = avg_xp,
         night      = night,
         ore_note   = digdata.ore_zones[zone_id()] and digdata.ore_weight[rank] > 0,
     };
 end
 
--- The item's rank in this zone's table sets the experience. Crystals and clusters count as Amateur,
--- elemental ores as Expert.
+-- The item's rank in the table it came from sets the experience. Crystals and clusters count as
+-- Amateur, elemental ores as Expert. A few items have a different rank in a Burrow or Bore table, and
+-- the game doesn't say which table a find came from, so this returns the lowest and highest it can be.
 local function xp_for(id)
-    local zone = dig_zone();
-    if (zone) then
-        for _, row in ipairs(zone.rows) do
+    local low, high;
+    local function look(rows)
+        for _, row in ipairs(rows or {}) do
             if (row[1] == id) then
-                return digdata.xp_per_rank[row[2]];
+                local xp = digdata.xp_per_rank[row[2]];
+                low  = math.min(low or xp, xp);
+                high = math.max(high or xp, xp);
             end
         end
     end
-    for _, ore in pairs(digdata.ore_by_day) do
-        if (ore == id) then
-            return digdata.xp_per_rank[10];
+
+    local zone = dig_zone();
+    look(zone and zone.rows);
+    for _, ability in ipairs(ABILITIES) do
+        if (ctx.settings[ability.setting]) then
+            look(digdata.abilities[ability.key][zone_id()]);
         end
     end
-    return digdata.xp_per_rank[0];
+    if (low) then
+        return low, high;
+    end
+
+    -- Nothing ticked explains it, so the chocobo must have an ability that isn't ticked.
+    for _, ability in ipairs(ABILITIES) do
+        look(digdata.abilities[ability.key][zone_id()]);
+    end
+    if (low) then
+        return low, high;
+    end
+
+    for _, ore in pairs(digdata.ore_by_day) do
+        if (ore == id) then
+            return digdata.xp_per_rank[10], digdata.xp_per_rank[10];
+        end
+    end
+    return digdata.xp_per_rank[0], digdata.xp_per_rank[0];
 end
 
 -----------------------------------
@@ -308,7 +366,13 @@ local function rollover_day()
         pd.limit_announced = false;
         save_daily();
         -- A new day is a new session: the limit, the timers and the rates all start over together.
+        -- Digs still waiting for their result move into it with that result.
         pd.session = new_session();
+        for _, dig in ipairs(pd.pending) do
+            if (os.clock() - dig.at <= OUTCOME_WAIT) then
+                pd.session.digs = pd.session.digs + 1;
+            end
+        end
     end
 end
 
@@ -363,10 +427,10 @@ local function wing_need()
     return digdata.xp_to_level[pd.wing.level + 1];
 end
 
-local function gain_xp(amount)
+local function gain_xp(low, high)
     local wing = pd.wing;
-    pd.last_gain  = amount;
-    pd.session.xp = pd.session.xp + amount;
+    pd.last_gain  = high;
+    pd.session.xp = pd.session.xp + low;
     if (not wing or wing.level >= MAX_LEVEL) then
         return;
     end
@@ -375,8 +439,8 @@ local function gain_xp(amount)
     wing.hi = math.min(wing.hi, cap);
     wing.lo = math.min(wing.lo, wing.hi);
 
-    wing.lo = wing.lo + amount;
-    wing.hi = wing.hi + amount;
+    wing.lo = wing.lo + low;
+    wing.hi = wing.hi + high;
     save_wing();
 end
 
@@ -529,7 +593,7 @@ local function note(width, color, text)
 end
 
 local function info_line(label, value, color)
-    local indent = math.max(text_width('Zone:'), text_width('Greens:')) + 8;
+    local indent = text_width('Chocobo:') + 8;
     ui.text(COLOR.muted, label);
     imgui.SameLine(PADDING + indent);
     ui.text(color, value);
@@ -569,6 +633,22 @@ local function draw_status(width)
             right_text(width, COLOR.ember, ('next dig in %ds'):fmt(math.ceil(wait)));
         else
             right_text(width, COLOR.success, 'ready to dig');
+        end
+    end
+
+    ui.align_to_frame();
+    ui.text(COLOR.muted, 'Chocobo:');
+    for index, ability in ipairs(ABILITIES) do
+        if (index == 1) then
+            imgui.SameLine(PADDING + text_width('Chocobo:') + 8);
+        else
+            imgui.SameLine(0, 16);
+        end
+        local ticked = { ctx.settings[ability.setting] == true };
+        local tip    = ('Tick this if your own chocobo knows %s. Rentals never do.'):fmt(ability.label);
+        if (ui.checkbox(ability.label, 'pd_' .. ability.key, ticked, tip)) then
+            ctx.settings[ability.setting] = ticked[1];
+            settings.save();
         end
     end
 end
@@ -731,20 +811,40 @@ local function draw_pool(width, scale, pool)
         return;
     end
 
+    local lines = #pool.groups > 1 and #pool.groups or 0;
+    for _, group in ipairs(pool.groups) do
+        lines = lines + #group.rows;
+    end
     local flags = bit.bor(ImGuiTableFlags_RowBg, ImGuiTableFlags_BordersInnerH, ImGuiTableFlags_PadOuterX);
-    if (imgui.BeginTable('##pd_pool', 3, flags, { width, 0 })) then
+    local size  = { width, 0 };
+    if (lines > 18) then
+        flags = bit.bor(flags, ImGuiTableFlags_ScrollY);
+        size  = { width, 19 * imgui.GetTextLineHeightWithSpacing() };
+    end
+
+    if (imgui.BeginTable('##pd_pool', 3, flags, size)) then
         imgui.TableSetupColumn('Item', ImGuiTableColumnFlags_WidthStretch, 0, 0);
         imgui.TableSetupColumn('XP', ImGuiTableColumnFlags_WidthFixed, text_width('100') + 4 * scale, 0);
-        imgui.TableSetupColumn('Odds', ImGuiTableColumnFlags_WidthFixed, math.max(text_width('Odds'), text_width('0.5%')) + 4 * scale, 0);
+        imgui.TableSetupColumn('Odds', ImGuiTableColumnFlags_WidthFixed, math.max(text_width('Odds'), text_width('25.5%')) + 4 * scale, 0);
         ui.table_headers();
-        for _, row in ipairs(pool.rows) do
-            imgui.TableNextRow();
-            imgui.TableNextColumn();
-            ui.text(row.night and COLOR.peach or COLOR.secondary, item_name(row.id));
-            imgui.TableNextColumn();
-            ui.text(COLOR.muted, tostring(row.xp));
-            imgui.TableNextColumn();
-            ui.text(COLOR.text, percent(row.odds));
+        for _, group in ipairs(pool.groups) do
+            if (#pool.groups > 1) then
+                imgui.TableNextRow();
+                imgui.TableNextColumn();
+                ui.text(COLOR.gold, group.label);
+                imgui.TableNextColumn();
+                imgui.TableNextColumn();
+                ui.text(COLOR.gold, ('%g%%'):fmt(group.share * 100));
+            end
+            for _, row in ipairs(group.rows) do
+                imgui.TableNextRow();
+                imgui.TableNextColumn();
+                ui.text(row.night and COLOR.peach or COLOR.secondary, item_name(row.id));
+                imgui.TableNextColumn();
+                ui.text(COLOR.muted, tostring(row.xp));
+                imgui.TableNextColumn();
+                ui.text(COLOR.text, percent(row.odds));
+            end
         end
         imgui.EndTable();
     end
@@ -756,6 +856,9 @@ local function draw_pool(width, scale, pool)
         note(width, COLOR.danger, 'Wing skill unknown, so these are Amateur odds. See Wing Skill above to set it.');
     end
     note(width, COLOR.faint, ('Odds are for what you get when a dig finds something. %s.'):fmt(pool.night and 'Night: seeds can turn up' or 'Day: no seeds until 20:00'));
+    if (#pool.groups > 1) then
+        note(width, COLOR.faint, 'Burrow and Bore change what you find, not how often. An item in two lists can come from either.');
+    end
     if (not pd.weather) then
         note(width, COLOR.faint, 'Weather unknown until it changes or you zone.');
     end
@@ -846,11 +949,17 @@ local function print_pool()
     end
     local skill = wing_skill() and ('%s rank'):fmt(RANK_NAMES[rank]) or 'wing skill unknown, Amateur odds';
     say(('%s, %s, %d%% chance to find something:'):fmt(dig_zone().name, skill, digdata.accuracy[rank]));
-    local names = T{};
-    for _, row in ipairs(pool.rows) do
-        names:append(('%s %s'):fmt(item_name(row.id), percent(row.odds)));
+    for _, group in ipairs(pool.groups) do
+        local names = T{};
+        for _, row in ipairs(group.rows) do
+            names:append(('%s %s'):fmt(item_name(row.id), percent(row.odds)));
+        end
+        local list = names:concat(', ');
+        if (#pool.groups > 1) then
+            list = ('%s (%s): %s'):fmt(group.label, ('%g%%'):fmt(group.share * 100), list);
+        end
+        say(list);
     end
-    say(names:concat(', '));
 end
 
 local function set_account(label)
@@ -883,6 +992,10 @@ end
 
 function M.account()
     return ctx.settings.dig_account;
+end
+
+function M.progress()
+    return pd.daily.finds, DAILY_LIMIT;
 end
 
 function M.fit_width(width)
@@ -920,6 +1033,7 @@ function M.help(prefix)
     say(('%s account - count this character on its own again'):fmt(prefix));
     say(('%s reset - clear digging session stats'):fmt(prefix));
     say(('%s pool - list what can be dug up here'):fmt(prefix));
+    say(('%s burrow | bore - say whether your chocobo knows that ability, on or off'):fmt(prefix));
     say(('%s skill <level> - set your wing skill level (a stable clerk also sets it)'):fmt(prefix));
     say(('%s xp reset - forget the wing skill experience estimate'):fmt(prefix));
 end
@@ -948,6 +1062,14 @@ function M.command(sub, args, prefix)
         say('Digging session stats cleared.');
     elseif (sub == 'pool') then
         print_pool();
+    elseif (sub == 'burrow' or sub == 'bore') then
+        for _, ability in ipairs(ABILITIES) do
+            if (ability.key == sub) then
+                ctx.settings[ability.setting] = not ctx.settings[ability.setting];
+                settings.save();
+                say(('%s %s.'):fmt(ability.label, ctx.settings[ability.setting] and 'on: its finds are included in the odds' or 'off'));
+            end
+        end
     elseif (sub == 'skill') then
         local level = tonumber(args[3]);
         if (not level) then
