@@ -879,6 +879,10 @@ function M.account()
     return ctx.settings.dig_account;
 end
 
+function M.progress()
+    return pd.daily.finds, DAILY_LIMIT;
+end
+
 function M.fit_width(width)
     return width;
 end

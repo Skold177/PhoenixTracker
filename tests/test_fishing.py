@@ -144,6 +144,26 @@ class FishingLifecycleTests(unittest.TestCase):
         self.assertEqual(self.pf.session.casts, 1)
         self.assertEqual(self.outcome('gaveup'), 1)
 
+    def keen_sense(self, item, player_id=None):
+        self.h.packet(0x02A, packet(64, u32={0x04: player_id or self.h.state.player_id, 0x08: item},
+                                   u16={0x1A: 0x8000 + self.base + 0x35}))
+
+    def popup(self):
+        self.h.buttons.clear()
+        self.h.text.clear()
+        self.h.module.render_popups(1, 360)
+        return [label.split('##')[0] for label, _ in self.h.buttons if '##pf_verdict' in label]
+
+    def test_keen_anglers_sense_is_a_good_catch_and_names_the_fish(self):
+        self.animation(56)
+        self.message(0x32)
+        self.assertEqual(self.popup(), [])
+        self.keen_sense(4401, player_id=9999)
+        self.assertEqual(self.popup(), [])
+        self.keen_sense(4401)
+        self.assertEqual(self.popup(), ['Good Catch - No Break'])
+        self.assertIn('Item 4401', self.h.text)
+
     def test_next_start_settles_previous_silent_cast_before_the_grace_expires(self):
         self.animation(56)
         self.message(0x08)

@@ -12,7 +12,7 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 
 - **Daily count:** catches out of 200 with a progress bar, how many you have left, and a countdown to the reset.
 - **Rod and bait:** what you have equipped, with the bait left in the stack and across your inventory and wardrobes.
-- **On the line:** when something bites, lists what it could be and the odds of each, based on where you are standing, your rod, your bait and your fishing skill. It never reads the server's hidden fishing packets, so it only knows what you can see yourself.
+- **On the line:** when something bites, lists what it could be and the odds of each, based on where you are standing, your rod, your bait and your fishing skill. It never reads the server's hidden fishing packets, so it only knows what you can see yourself. When Keen Angler's Sense tells you which fish it is, the popup shows that fish.
 - **Session stats:** casts, bites, catches, empty casts, cancellations, hit rate, catches per hour, time left to reach 200, your fishing skill and how much you've gained this session.
 - **Today's catch:** everything you've landed today and how many of each.
 - **Vibrate on hook:** optional controller rumble when something bites, with separate toggles for small fish, big fish, items and monsters, plus an optional buzz when nothing is caught.
@@ -38,7 +38,9 @@ Phoenix Tracker only watches. It reads what the server already sends to your gam
 ### Window
 
 - **Tabs:** Fishing and Digging are on the first row, with Harvesting, Logging, Mining and Excavation on the second. Click one to switch. By default the window switches for you to whatever you're doing.
-- **Settings:** the cog at the top right opens scale and opacity sliders, Lock, Reset Position, Reset Session and the automatic tab switch. All six tabs share the same window, colours and settings.
+- **Settings:** the cog at the top right opens scale and opacity sliders, the theme, Lock, Reset Position, Reset Session, the automatic tab switch and Compact Mode. All six tabs share the same window, colours and settings.
+- **Compact Mode:** shrinks the window to the open tab's name and today's count, like `137 / 200` for fishing or `45 / 100` for digging. The gathering tabs have no daily limit, so they show `12 finds`. The cog stays beside the count, and the On the Line popup still appears when something bites. Turn it off from the cog, the right-click menu or `/ptrack compact`.
+- **Themes:** **Phoenix** (the default) uses the Phoenix site colours. **Classic** looks like the game's own menus. **Lines**, **Silver**, **Violet**, **Stone**, **Gray**, **Parchment** and **Teal** are the game's other window styles. All of them except Phoenix use the window art from your game files, and if it can't be read the window gets a plain background instead. Pick one from the cog, the right-click menu or `/ptrack theme`.
 
 ## Installing
 
@@ -64,6 +66,8 @@ If you used Phoenix Fish Track before, unload it with `/addon unload phoenixfish
 | `/ptrack show` / `/ptrack hide` | Show or hide the window |
 | `/ptrack scale <0.5-3>` | Change the window size |
 | `/ptrack auto` | Turn automatic tab switching on or off |
+| `/ptrack compact` | Turn Compact Mode on or off |
+| `/ptrack theme <name>` | Change the window's look: `phoenix`, `classic`, `lines`, `silver`, `violet`, `stone`, `gray`, `parchment` or `teal` |
 | `/pfish set <count>` / `/pdig set <count>` | Correct today's count |
 | `/pfish account <name>` / `/pdig account <name>` | Share one count between characters on the same account |
 | `/pfish account` / `/pdig account` | Count this character on its own again |
@@ -77,7 +81,7 @@ If you used Phoenix Fish Track before, unload it with `/addon unload phoenixfish
 | `/plog fatigue <count>` / `/pmine fatigue <count>` | Set how many rare items you've found in this zone since you zoned in |
 | `/pmine cap <item-id> <count>` | Set how many of a capped ore you've found in Mount Zhayolm since its last reset. The item ID is `646` for Adaman and `685` for Khroma |
 
-`/phoenixtracker` works in place of `/ptrack`. Click the cog at the top right of the window to open its settings: scale and opacity sliders, Lock, Reset Position (moves both windows back to their starting spots), Reset Session (for the open tab) and the automatic tab switch. It works with a left click, so it's usable on a controller or Steam Deck. The same options, plus Hide, are also in the right-click menu.
+`/phoenixtracker` works in place of `/ptrack`. Click the cog at the top right of the window to open its settings: scale and opacity sliders, the theme, Lock, Reset Position (moves both windows back to their starting spots), Reset Session (for the open tab), the automatic tab switch and Compact Mode. It works with a left click, so it's usable on a controller or Steam Deck. The same options, plus Hide, are also in the right-click menu. In Compact Mode the cog sits beside the count.
 
 ## How catches are counted
 
@@ -105,11 +109,13 @@ Phoenix decides whether your rod breaks or your line snaps the moment the fish b
 | Terrible Feeling | Bad Catch - Could Break | Bad Catch - Could Break |
 | Epic-catch message | Epic Catch - Unknown | Epic Catch - Unknown |
 
+Keen Angler's Sense only replaces a Good Feeling, and it names the fish, so the popup shows that fish in place of the list.
+
 The epic-catch message shows on a near-record large fish in place of the feeling, even a Terrible one, so it can't tell you whether your rod is safe. If the hook type is switched off under "On Hook Display" in the main window, the bar shows **Bad Catch - Not Wanted** straight away.
 
 "Warn on" under "On Hook Display" chooses how careful the bar is. Pick one: **Rod Breaks** (the default) only warns when your rod could break. **Rod + Line Breaks** also warns when your line could snap, which loses the catch and your bait but not the rod.
 
-The popup closes when the catch is landed or lost, when you give up, or when fishing is interrupted, and you can drag it wherever you like. It works this out the same way the Phoenix server picks a catch, using only what you can see yourself: your zone and position, your rod and bait, your body armour, your fishing skill, the moon phase, and the hook message. It never reads the hidden fishing packets the server sends, so it can't tell you exactly which fish is on the line.
+The popup closes when the catch is landed or lost, when you give up, or when fishing is interrupted, and you can drag it wherever you like. It works this out the same way the Phoenix server picks a catch, using only what you can see yourself: your zone and position, your rod and bait, your body armour, your fishing skill, the moon phase, and the hook message. It never reads the hidden fishing packets the server sends, so it can't tell you exactly which fish is on the line unless Keen Angler's Sense names it.
 
 Each row shows the name, the skill the catch needs and its odds. Legendary fish are shown in gold.
 
@@ -251,7 +257,8 @@ The gathering data comes from the [Phoenix server code](https://github.com/phoen
 | File | What it holds |
 |---|---|
 | `phoenixtracker.lua` | The window, header, tabs, settings panel and commands |
-| `ui.lua` | The colours and drawing helpers every tab shares |
+| `ui.lua` | The themes, colours and drawing helpers every tab shares |
+| `art.lua` | Loads the game's window background for the Classic theme |
 | `fishing.lua` | The Fishing tab |
 | `fishdata.lua`, `catchpool.lua`, `offsets.lua`, `rumble.lua` | Fishing data and helpers |
 | `digging.lua` | The Digging tab |
@@ -264,7 +271,7 @@ Today's counts are saved in Ashita's `config/addons/phoenixtracker` folder, in `
 
 ### Adding a tab
 
-Each tab is a module that returns a table with `key`, `label`, `defaults` and the functions `init`, `ready`, `day`, `account`, `fit_width`, `draw`, `render_popups`, `reset_session`, `reset_positions`, `reload`, `help`, `command`, `packet_in`, `present` and `unload`. Add it to `TAB_ROWS`, `COMMANDS` and `TAB_WORDS` in `phoenixtracker.lua`. Use `COLOR` and the helpers in `ui.lua` so it matches the rest of the window.
+Each tab is a module that returns a table with `key`, `label`, `defaults` and the functions `init`, `ready`, `day`, `account`, `progress`, `fit_width`, `draw`, `render_popups`, `reset_session`, `reset_positions`, `reload`, `help`, `command`, `packet_in`, `present` and `unload`. Add it to `TAB_ROWS`, `COMMANDS` and `TAB_WORDS` in `phoenixtracker.lua`. Use `COLOR` and the helpers in `ui.lua` so it matches the rest of the window.
 
 ## Credits
 
